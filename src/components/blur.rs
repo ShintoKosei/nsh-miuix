@@ -602,6 +602,115 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     return root.into_element();
                 }
 
+                // Web CSS `backdrop-filter` clamps sampling to each slice's box; use 5 full-size
+                // `mask_linear` layers on Web for artifact-free 2D progressive blur.
+                if nsh_core::element::os() == nsh_core::platform::Os::Web {
+                    let base_deg = match dir {
+                        BlurDirection::Top => 180.0_f32,
+                        BlurDirection::Bottom => 0.0_f32,
+                        BlurDirection::Left => 90.0_f32,
+                        BlurDirection::Right => 270.0_f32,
+                    };
+                    let (angle_deg, lo_f, hi_f) = if e_frac >= s_frac {
+                        (base_deg, s_frac, e_frac)
+                    } else {
+                        ((base_deg + 180.0) % 360.0, 1.0 - s_frac, 1.0 - e_frac)
+                    };
+                    let span = (hi_f - lo_f).max(0.0);
+                    let inv_exp = 1.0 / exp.clamp(0.25, 3.0);
+                    let stop_at = |lvl: f32| -> f32 {
+                        let norm = (1.0 - lvl).clamp(0.0, 1.0).powf(inv_exp);
+                        (lo_f + span * norm).clamp(0.0, 1.0)
+                    };
+                    let black = Hsla::from(rgba(0x000000ff));
+                    let transparent = Hsla::from(rgba(0x00000000));
+                    // 5 variance-stacked bands whose combined peak matches `r_val` with zero hard edge.
+                    const WEB_BANDS: [(f32, f32, f32); 5] = [
+                        (0.12, 0.25, 0.00),
+                        (0.24, 0.42, 0.12),
+                        (0.38, 0.58, 0.26),
+                        (0.56, 0.74, 0.42),
+                        (0.76, 0.90, 0.58),
+                    ];
+                    let mut blur_stack = view()
+                        .test_id("blur-surface-web-progressive")
+                        .absolute()
+                        .inset_0()
+                        .w_full()
+                        .h_full()
+                        .pointer_events(PointerEvents::None);
+                    if r_val > 0.6 {
+                        for (r_frac, hold_lvl, end_lvl) in WEB_BANDS {
+                            let r = (r_val * r_frac).max(0.8);
+                            let hold_u = stop_at(hold_lvl);
+                            let end_u = stop_at(end_lvl).max(hold_u);
+                            blur_stack = blur_stack.child(
+                                view()
+                                    .absolute()
+                                    .inset_0()
+                                    .w_full()
+                                    .h_full()
+                                    .bg(AdaptiveColor::TRANSPARENT)
+                                    .pointer_events(PointerEvents::None)
+                                    .backdrop_blur(px(r))
+                                    .mask_linear(
+                                        deg(angle_deg),
+                                        [
+                                            (black, percentage(0.0)),
+                                            (black, percentage(hold_u)),
+                                            (transparent, percentage(end_u)),
+                                        ],
+                                    ),
+                            );
+                        }
+                    }
+                    let tint_stops = [
+                        (black, percentage(0.0)),
+                        (black, percentage(lo_f)),
+                        (
+                            Hsla::from(rgba(0x00000080)),
+                            percentage((lo_f + span * 0.5_f32.powf(inv_exp)).clamp(lo_f, hi_f)),
+                        ),
+                        (transparent, percentage(hi_f)),
+                    ];
+                    if !parsed_layers.is_empty() {
+                        for (lc, lm) in &parsed_layers {
+                            let mut ov = view()
+                                .absolute()
+                                .inset_0()
+                                .w_full()
+                                .h_full()
+                                .bg(*lc)
+                                .mask_linear(deg(angle_deg), tint_stops)
+                                .pointer_events(PointerEvents::None);
+                            if *lm != BlendMode::Normal {
+                                ov = ov.mix_blend_mode(*lm);
+                            }
+                            blur_stack = blur_stack.child(ov);
+                        }
+                    } else if let Some(c) = tint_opt {
+                        blur_stack = blur_stack.child(
+                            view()
+                                .absolute()
+                                .inset_0()
+                                .w_full()
+                                .h_full()
+                                .bg(c)
+                                .mask_linear(deg(angle_deg), tint_stops)
+                                .pointer_events(PointerEvents::None),
+                        );
+                    }
+                    return view()
+                        .absolute()
+                        .inset_0()
+                        .w_full()
+                        .h_full()
+                        .pointer_events(PointerEvents::None)
+                        .child(blur_stack)
+                        .child(noise_layer)
+                        .into_element();
+                }
+
                 // Generic backdrop progressive blur (e.g. arbitrary underlying children):
                 // paint slices in weakest-to-strongest order to prevent cascading re-blur seams.
                 let (bw, bh) = box_size.get();

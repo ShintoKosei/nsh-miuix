@@ -2,19 +2,23 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
-## [v0.1.1] - 2026-12-10
+## [v0.1.2] - 2026-12-11
 
-[English](#en-v011) · [简体中文](#zh-v011)
+[English](#en-v012) · [简体中文](#zh-v012)
 
 ---
 
-<a id="en-v011"></a>
+<a id="en-v012"></a>
 
 ### 🌍 English
 
-**nsh-miuix v0.1.1** is a focused mobile & dark-mode quality release fixing three real-device issues discovered on Android/iOS and scoped dark themes.
+**nsh-miuix v0.1.2** consolidates all mobile, dark-mode, motion, and Web Wasm fixes (superseding the unapproved `v0.1.1` GitHub Release draft so GitHub Release, `crates.io` via OIDC Trusted Publishing, and the live Web Demo stay 100% in sync).
 
 #### 🐛 Bug Fixes & Improvements
+
+- 🌐 **Web Wasm 2D Progressive Blur (`mask_linear`) & `IconPage` 580-Icon Rendering Fix**:
+  - Replaced Web CSS narrow-slice backdrop blur (`TopAppBar` & `BlurSurface` `BlurMode::Progressive`) with 5 full-height `mask_linear` (`mask-image` + `-webkit-mask-image`) layers when `os() == Os::Web`, eliminating 1D horizontal blur streaking while keeping the native GPUI/Direct2D path unchanged; single-row `TopAppBar` also avoids clipping floating glass `IconButton` shadows.
+  - Guarded `BackHandler?.on` on Web (`nsh/mobile` omits `BackHandler` in `nsh-platform-web`, which previously threw on tab switches and aborted downstream effects) and refactored `IconPage` main & search `<List>` rows to fixed column slots with active-tab `<List>` gating, restoring all 580 symbols on Web Wasm.
 
 - 🌌 **OS2 / OS3 Dark Dynamic Aurora (`BgEffectSurface`) & Unified `Theme::is_dark()`**:
   - Added reactive `Theme::is_dark(&self)` in `src/theme/resolve.rs` so `<ThemeScope appearance="dark">` / `"light"` overrides consistently take precedence over host OS `dark()`.
@@ -39,13 +43,17 @@ All notable changes to **`nsh-miuix`** will be documented in this file.
 
 ---
 
-<a id="zh-v011"></a>
+<a id="zh-v012"></a>
 
 ### 🇨🇳 简体中文
 
-**nsh-miuix v0.1.1** 聚焦移动端实机体验与深色主题一致性，一次性修复三大核心问题。
+**nsh-miuix v0.1.2** 合并交付全部移动端、深色模式、动效与 Web Wasm 修复（取代未审批发布的 `v0.1.1` GitHub Release 草稿，确保 GitHub Release、`crates.io` OIDC 自动发包与线上 Web Demo 三端代码 100% 同步）。
 
 #### 🐛 修复与改进
+
+- 🌐 **Web Wasm 真 2D 渐进模糊（`mask_linear`）与 `IconPage` 580 图标空白根治**：
+  - 在 `os() == Os::Web` 下，将 `TopAppBar` 与 `BlurSurface`（`BlurMode::Progressive`）的窄条切片改为 5 层全高 `mask_linear`（`mask-image` / `-webkit-mask-image`）叠层，彻底消除浏览器 CSS `backdrop-filter` 盒裁切导致的横向拉丝断层（桌面 GPUI / 原生路径保持零回归）；同时单行 `TopAppBar` 不再裁切悬浮玻璃 `IconButton` 阴影。
+  - 在 `gallery/App.tsx` 中保护 Web 端缺失的 `BackHandler?.on`（修复切换非首页 Tab 抛 `TypeError` 导致后续 `effect` 中断的根因），并将 `IconPage` 主列表与搜索列表重构为固定列槽 + 激活态挂载 `<List>`，彻底消除内嵌 `<Each key="index">` 并恢复 Web Wasm 全量 580 图标渲染与搜索。
 
 - 🌌 **OS2 / OS3 深色动态流光背景修复与全库 `Theme::is_dark()` 统一**：
   - 在 `Theme`（`src/theme/resolve.rs`）新增响应式 `pub fn is_dark(&self) -> bool`，使 `<ThemeScope appearance="dark" | "light">` 覆写始终优先于宿主系统 `dark()`。

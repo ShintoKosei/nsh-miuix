@@ -75,7 +75,7 @@ export function SettingsPage(props: { state: GalleryState }) {
     return manual !== null ? manual : state.isWideScreen();
   });
 
-  const appVersion = `v${appInfo().version ?? "0.1.1"}`;
+  const appVersion = `v${appInfo().version ?? "0.1.2"}`;
 
   return (
     <ScrollSync>

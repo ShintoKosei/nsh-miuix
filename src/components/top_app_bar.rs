@@ -483,28 +483,71 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         let glass = is_glass();
         let enable_blur = progressive_blur.get();
         if glass && enable_blur {
-            const SLICES: usize = 16;
-            const MAX_R: f32 = 28.0;
-            let mut blur_stack = view()
-                .absolute()
-                .inset_0()
-                .w_full()
-                .flex_col()
-                .gap(px(0.0))
-                .pointer_events(PointerEvents::None);
-            for i in 0..SLICES {
-                let mut slice = view()
-                    .flex_1()
+            let blur_stack = if nsh_core::element::os() == nsh_core::platform::Os::Web {
+                // Web CSS `backdrop-filter` clamps sampling to each element's box, so narrow slices
+                // degenerate into 1D horizontal streaks. Stack 5 full-height `mask_linear` layers
+                // for true 2D progressive Gaussian blur (~28px peak, exact zero at bottom edge).
+                let black = Hsla::from(rgba(0x000000ff));
+                let transparent = Hsla::from(rgba(0x00000000));
+                const WEB_LAYERS: [(f32, f32, f32); 5] = [
+                    (3.0, 0.62, 1.00),
+                    (6.0, 0.46, 0.88),
+                    (10.0, 0.30, 0.74),
+                    (15.0, 0.16, 0.58),
+                    (21.0, 0.06, 0.42),
+                ];
+                let mut stack = view()
+                    .test_id("top-app-bar-web-blur")
+                    .absolute()
+                    .inset_0()
                     .w_full()
-                    .bg(AdaptiveColor::TRANSPARENT)
                     .pointer_events(PointerEvents::None);
-                if i < SLICES - 1 {
-                    let raw = (i as f32 + 0.5) / ((SLICES - 1) as f32);
-                    let r = (MAX_R * (1.0 - raw.powf(0.6))).max(0.8);
-                    slice = slice.backdrop_blur(px(r));
+                for (radius, hold, fade_end) in WEB_LAYERS {
+                    stack = stack.child(
+                        view()
+                            .absolute()
+                            .inset_0()
+                            .w_full()
+                            .bg(AdaptiveColor::TRANSPARENT)
+                            .pointer_events(PointerEvents::None)
+                            .backdrop_blur(px(radius))
+                            .mask_linear(
+                                deg(180.0),
+                                [
+                                    (black, percentage(0.0)),
+                                    (black, percentage(hold)),
+                                    (transparent, percentage(fade_end)),
+                                ],
+                            ),
+                    );
                 }
-                blur_stack = blur_stack.child(slice);
-            }
+                stack
+            } else {
+                // GPUI / native does not draw `mask_linear`; keep the zero-gap 16-slice stack.
+                const SLICES: usize = 16;
+                const MAX_R: f32 = 28.0;
+                let mut stack = view()
+                    .absolute()
+                    .inset_0()
+                    .w_full()
+                    .flex_col()
+                    .gap(px(0.0))
+                    .pointer_events(PointerEvents::None);
+                for i in 0..SLICES {
+                    let mut slice = view()
+                        .flex_1()
+                        .w_full()
+                        .bg(AdaptiveColor::TRANSPARENT)
+                        .pointer_events(PointerEvents::None);
+                    if i < SLICES - 1 {
+                        let raw = (i as f32 + 0.5) / ((SLICES - 1) as f32);
+                        let r = (MAX_R * (1.0 - raw.powf(0.6))).max(0.8);
+                        slice = slice.backdrop_blur(px(r));
+                    }
+                    stack = stack.child(slice);
+                }
+                stack
+            };
             view()
                 .absolute()
                 .inset_0()
@@ -562,7 +605,9 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         .pt(move || safe_area().top)
         .flex_col()
         .flex_shrink_0()
-        .overflow_hidden()
+        // Only clip when large-title collapse is active (`large_block` also clips its own box),
+        // keeping single-row glass `IconButton` shadows unclipped.
+        .style_when(effective_large, |s| s.overflow_hidden())
         .on_layout(move |b: &Bounds<Points>| {
             if let Some(sc) = scaffold_ctx
                 && page_active_ctx.map_or(true, |p| p.0.get_untracked())

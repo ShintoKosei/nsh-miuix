@@ -180,8 +180,12 @@ export default function App() {
 
   // Android system back on non-"home" top-level tabs returns to "home" first;
   // when already on "home" with no subpage open, register zero listeners so the app exits cleanly.
+  // Guard `BackHandler?.on` because `nsh/mobile` omits `BackHandler` on Web Wasm.
   effect(() => {
     if (state.currentSubpage() !== null || state.activeTab() === "home") {
+      return;
+    }
+    if (typeof BackHandler?.on !== "function") {
       return;
     }
     return BackHandler.on("press", () => {

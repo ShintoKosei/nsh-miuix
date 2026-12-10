@@ -22,6 +22,9 @@ import { t } from "../i18n";
 import type { GalleryState } from "../state/AppState";
 
 const ALL_SYMBOLS = Icons.names();
+// Matches `AppState.iconColumns` (`3..=8`): fixed column slots eliminate nested `<Each key="index">`
+// inside recycled `<List>` cells across native & Web Wasm hosts.
+const ICON_COL_INDICES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
 
 const WEIGHT_PRESETS = [
   { label: "Light", wght: 250 },
@@ -190,6 +193,88 @@ export function IconPage(props: { state: GalleryState }) {
     state.pushToast({ message: t("icon.copied", { name }), variant: "success" });
   };
 
+  const renderIconListRow = (row: () => IconListRow, withTestId: boolean) => {
+    const isHeader = computed(() => row().kind === "header");
+    const headerLetter = computed(() => {
+      const r = row();
+      return r.kind === "header" ? r.letter : "";
+    });
+    const rowCells = computed(() => {
+      const r = row();
+      return r.kind === "row" ? r.cells : [];
+    });
+    const rowStyle = computed(() => {
+      const r = row();
+      const first = r.kind === "row" && r.isFirst;
+      const last = r.kind === "row" && r.isLast;
+      return {
+        backgroundColor: cardSurfaceBg(),
+        paddingTop: first ? 8 : 2,
+        paddingBottom: last ? 8 : 2,
+        borderTopLeftRadius: first ? 16 : 0,
+        borderTopRightRadius: first ? 16 : 0,
+        borderBottomLeftRadius: last ? 16 : 0,
+        borderBottomRightRadius: last ? 16 : 0,
+        marginBottom: last ? 8 : 0,
+      };
+    });
+    return (
+      <View class="w-full">
+        <If
+          when={isHeader()}
+          else={
+            <View class="w-full px-[6px] flex-row gap-[4px]" style={rowStyle()}>
+              {ICON_COL_INDICES.map((colIdx) => {
+                const hasSlot = computed(() => colIdx < rowCells().length);
+                const cellName = computed(() => rowCells()[colIdx] ?? null);
+                return (
+                  <If when={hasSlot()}>
+                    <If
+                      when={cellName() !== null}
+                      else={<View class="flex-1 min-w-0" />}
+                    >
+                      <MorphTrigger
+                        testID={withTestId ? `icon-cell-${cellName() ?? ""}` : undefined}
+                        class="flex-1 min-w-0"
+                        cornerRadius={12}
+                        accessibilityLabel={cellName() ?? ""}
+                        onPress={() => {
+                          const n = cellName();
+                          if (n) openDetail(n);
+                        }}
+                        onLongPress={() => {
+                          const n = cellName();
+                          if (n) copyName(n);
+                        }}
+                      >
+                        <View class="w-full py-[10px] px-[4px] items-center justify-center gap-[6px]">
+                          <Icon
+                            name={cellName() ?? "HomeScreen"}
+                            pixelSize={28}
+                            wght={gridWeight()}
+                          />
+                          <MiuixText
+                            class="truncate max-w-full"
+                            textType="footnote2"
+                            tone="muted"
+                          >
+                            {cellName() ?? ""}
+                          </MiuixText>
+                        </View>
+                      </MorphTrigger>
+                    </If>
+                  </If>
+                );
+              })}
+            </View>
+          }
+        >
+          <SmallTitle text={headerLetter()} />
+        </If>
+      </View>
+    );
+  };
+
   return (
     <View class="relative w-full h-full flex-1 min-h-0 flex-col">
       <ScrollSync>
@@ -255,92 +340,19 @@ export function IconPage(props: { state: GalleryState }) {
             </Card>
           </View>
 
-          {/* True recycled `<List viewport="parent">` using memoized `<If>` + keyed `<Each key="index">` */}
-          <List
-            viewport="parent"
-            class="w-full"
-            each={mainRows()}
-            keyExtractor={(r) => r.key}
-            estimatedItemSize={76}
-          >
-            {(row) => {
-              const isHeader = computed(() => row().kind === "header");
-              const headerLetter = computed(() => {
-                const r = row();
-                return r.kind === "header" ? r.letter : "";
-              });
-              const rowCells = computed(() => {
-                const r = row();
-                return r.kind === "row" ? r.cells : [];
-              });
-              const rowStyle = computed(() => {
-                const r = row();
-                const first = r.kind === "row" && r.isFirst;
-                const last = r.kind === "row" && r.isLast;
-                return {
-                  backgroundColor: cardSurfaceBg(),
-                  paddingTop: first ? 8 : 2,
-                  paddingBottom: last ? 8 : 2,
-                  borderTopLeftRadius: first ? 16 : 0,
-                  borderTopRightRadius: first ? 16 : 0,
-                  borderBottomLeftRadius: last ? 16 : 0,
-                  borderBottomRightRadius: last ? 16 : 0,
-                  marginBottom: last ? 8 : 0,
-                };
-              });
-              return (
-                <View class="w-full">
-                  <If
-                    when={isHeader()}
-                    else={
-                      <View class="w-full px-[6px] flex-row gap-[4px]" style={rowStyle()}>
-                        <Each of={rowCells()} key="index">
-                          {(cellName) => (
-                            <If
-                              when={cellName() !== null}
-                              else={<View class="flex-1 min-w-0" />}
-                            >
-                              <MorphTrigger
-                                testID={`icon-cell-${cellName() ?? ""}`}
-                                class="flex-1 min-w-0"
-                                cornerRadius={12}
-                                accessibilityLabel={cellName() ?? ""}
-                                onPress={() => {
-                                  const n = cellName();
-                                  if (n) openDetail(n);
-                                }}
-                                onLongPress={() => {
-                                  const n = cellName();
-                                  if (n) copyName(n);
-                                }}
-                              >
-                                <View class="w-full py-[10px] px-[4px] items-center justify-center gap-[6px]">
-                                  <Icon
-                                    name={cellName() ?? "HomeScreen"}
-                                    pixelSize={28}
-                                    wght={gridWeight()}
-                                  />
-                                  <MiuixText
-                                    class="truncate max-w-full"
-                                    textType="footnote2"
-                                    tone="muted"
-                                  >
-                                    {cellName() ?? ""}
-                                  </MiuixText>
-                                </View>
-                              </MorphTrigger>
-                            </If>
-                          )}
-                        </Each>
-                      </View>
-                    }
-                  >
-                    <SmallTitle text={headerLetter()} />
-                  </If>
-                </View>
-              );
-            }}
-          </List>
+          {/* True recycled `<List viewport="parent">` mounted strictly once `TabPane` is active
+              (never pre-mounts an empty list into an unmounted pane) using fixed column slots. */}
+          <If when={listMounted()}>
+            <List
+              viewport="parent"
+              class="w-full"
+              each={mainRows()}
+              keyExtractor={(r) => r.key}
+              estimatedItemSize={76}
+            >
+              {(row) => renderIconListRow(row, true)}
+            </List>
+          </If>
         </View>
       </ScrollArea>
 
@@ -381,90 +393,17 @@ export function IconPage(props: { state: GalleryState }) {
                 </MiuixText>
               </View>
             ) : (
-              <List
-                viewport="parent"
-                class="w-full"
-                each={searchRows()}
-                keyExtractor={(r) => `search-${r.key}`}
-                estimatedItemSize={76}
-              >
-                {(row) => {
-                  const isHeader = computed(() => row().kind === "header");
-                  const headerLetter = computed(() => {
-                    const r = row();
-                    return r.kind === "header" ? r.letter : "";
-                  });
-                  const rowCells = computed(() => {
-                    const r = row();
-                    return r.kind === "row" ? r.cells : [];
-                  });
-                  const rowStyle = computed(() => {
-                    const r = row();
-                    const first = r.kind === "row" && r.isFirst;
-                    const last = r.kind === "row" && r.isLast;
-                    return {
-                      backgroundColor: cardSurfaceBg(),
-                      paddingTop: first ? 8 : 2,
-                      paddingBottom: last ? 8 : 2,
-                      borderTopLeftRadius: first ? 16 : 0,
-                      borderTopRightRadius: first ? 16 : 0,
-                      borderBottomLeftRadius: last ? 16 : 0,
-                      borderBottomRightRadius: last ? 16 : 0,
-                      marginBottom: last ? 8 : 0,
-                    };
-                  });
-                  return (
-                    <View class="w-full">
-                      <If
-                        when={isHeader()}
-                        else={
-                          <View class="w-full px-[6px] flex-row gap-[4px]" style={rowStyle()}>
-                            <Each of={rowCells()} key="index">
-                              {(cellName) => (
-                                <If
-                                  when={cellName() !== null}
-                                  else={<View class="flex-1 min-w-0" />}
-                                >
-                                  <MorphTrigger
-                                    class="flex-1 min-w-0"
-                                    cornerRadius={12}
-                                    accessibilityLabel={cellName() ?? ""}
-                                    onPress={() => {
-                                      const n = cellName();
-                                      if (n) openDetail(n);
-                                    }}
-                                    onLongPress={() => {
-                                      const n = cellName();
-                                      if (n) copyName(n);
-                                    }}
-                                  >
-                                    <View class="w-full py-[10px] px-[4px] items-center justify-center gap-[6px]">
-                                      <Icon
-                                        name={cellName() ?? "HomeScreen"}
-                                        pixelSize={28}
-                                        wght={gridWeight()}
-                                      />
-                                      <MiuixText
-                                        class="truncate max-w-full"
-                                        textType="footnote2"
-                                        tone="muted"
-                                      >
-                                        {cellName() ?? ""}
-                                      </MiuixText>
-                                    </View>
-                                  </MorphTrigger>
-                                </If>
-                              )}
-                            </Each>
-                          </View>
-                        }
-                      >
-                        <SmallTitle text={headerLetter()} />
-                      </If>
-                    </View>
-                  );
-                }}
-              </List>
+              <If when={searchOpen() && query().trim().length > 0}>
+                <List
+                  viewport="parent"
+                  class="w-full"
+                  each={searchRows()}
+                  keyExtractor={(r) => `search-${r.key}`}
+                  estimatedItemSize={76}
+                >
+                  {(row) => renderIconListRow(row, false)}
+                </List>
+              </If>
             )}
           </View>
         </ScrollArea>
