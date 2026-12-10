@@ -1,6 +1,6 @@
 # 主题与莫奈动态取色
 
-`nsh-miuix` 构建了完整的**三层设计令牌体系**，通过 `ThemeScope` 支持子树级主题覆写、OS4 / OS3 视觉风格切换、松手弹性全局缩放，以及 1:1 复刻自 `compose-miuix-ui/miuix` 的 **Monet HCT 莫奈动态取色引擎**。
+`nsh-miuix` 构建了完整的**三层设计令牌体系**，通过 `ThemeScope` 支持子树级主题覆写、OS4 / OS3 视觉风格切换、松手弹性全局缩放，以及遵循 `compose-miuix-ui/miuix` 设计规范原生实现的 **Monet HCT 莫奈动态取色引擎**。
 
 ## `ThemeScope` 属性与事件
 

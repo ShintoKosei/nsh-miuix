@@ -3,7 +3,6 @@ import {
   effect,
   mount,
   openUrl,
-  setSnapToWindowMargin,
   signal,
   View,
 } from "nsh";
@@ -175,7 +174,6 @@ function toNativeToolbarPosition(pos: FloatingToolbarPosition): NativeToolbarPos
 }
 
 export default function App() {
-  setSnapToWindowMargin(12);
   const state = createGalleryState();
 
   const renderBadge = (dest: NavDest) => {

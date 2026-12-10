@@ -22,6 +22,11 @@
   },
   "capabilities": {
     "clipboard": true,
+    "openUrl": {
+      "schemes": [
+        "https"
+      ]
+    },
     "windows": {
       "kinds": [
         "normal"

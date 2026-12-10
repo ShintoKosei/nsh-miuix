@@ -4,7 +4,7 @@ layout: home
 hero:
   name: nsh-miuix
   text: HyperOS / Miuix UI for Native Shell
-  tagline: Built once in safe Rust as an nshm native module for both TSX and Rust apps — 1:1 visual, glassmorphic & physics-spring parity with compose-miuix-ui/miuix.
+  tagline: Built once in safe Rust as an nshm native module for both TSX and Rust apps — natively implementing HyperOS 4 visuals, glassmorphism & Folme spring physics aligned with the compose-miuix-ui/miuix specification.
   image:
     src: /logo.png
     alt: nsh-miuix Logo

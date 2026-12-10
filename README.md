@@ -6,7 +6,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-A 1:1 visual, glassmorphic, and physics-spring port of [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (`v0.9.5+` HyperOS 4 standard) built in safe Rust as a single [nshm](https://nsh.dev/docs/nshm) (`#[native_module("nsh-miuix")]`) for [Native Shell](https://github.com/longbridge/nsh) — one native implementation shared across **TSX** and **Rust** applications.
+A safe Rust UI component library built as a single [nshm](https://nsh.dev/docs/nshm) (`#[native_module("nsh-miuix")]`) for [Native Shell](https://github.com/longbridge/nsh), natively implementing the Xiaomi HyperOS 4 design language aligned with the [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (`v0.9.5+`) specification — one native core shared across **TSX** and **Rust** applications.
 
 [![NSH](https://img.shields.io/badge/NSH-0.9-16A34A)](https://nsh.dev)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%7C%201.97%2B-DEA584?logo=rust&logoColor=white)](https://github.com/ShintoKosei/nsh-miuix)
@@ -199,7 +199,7 @@ pub fn App() -> impl IntoElement {
 
 ## Running the Showcase Gallery (`gallery/`)
 
-`gallery/` is a complete 1:1 port of the official Miuix showcase app (all 5 primary destinations, 17+ interactive subpages, bilingual `English` / `简体中文` live switching, FPS monitor, and responsive 3-stage desktop/tablet/mobile shell):
+`gallery/` is a comprehensive interactive showcase aligned with the official Miuix specification (all 5 primary destinations, 17+ interactive subpages, bilingual `English` / `简体中文` live switching, FPS monitor, and responsive 3-stage desktop/tablet/mobile shell):
 
 ```sh
 cd gallery
@@ -236,7 +236,7 @@ npx skills add ShintoKosei/nsh-miuix
 
 ## Acknowledgments & License
 
-- Design language, component specifications, `miuix-icons-symbol` outlines, and showcase structure are ported 1:1 from [**compose-miuix-ui/miuix**](https://github.com/compose-miuix-ui/miuix) (`Apache-2.0`).
+- Design language, component specifications, `miuix-icons-symbol` outlines, and showcase architecture are aligned with [**compose-miuix-ui/miuix**](https://github.com/compose-miuix-ui/miuix) (`Apache-2.0`).
 - Runtime engine, cross-platform host architecture, and `nsh/base` behavioral primitives are powered by [**Longbridge Native Shell (NSH)**](https://github.com/longbridge/nsh) (`Apache-2.0`).
 - Bundled `MiSans` font files follow the [Xiaomi MiSans Font License](https://hyperos.mi.com/font/en/). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for full attribution.
 

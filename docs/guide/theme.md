@@ -1,6 +1,6 @@
 # Theme & Monet System
 
-`nsh-miuix` implements a reactive **three-tier design token architecture** with subtree overrides via `ThemeScope`, dual OS4/OS3 visual styles, spring-animated UI density scaling, and a full **Monet HCT dynamic color engine** ported 1:1 from `compose-miuix-ui/miuix`.
+`nsh-miuix` implements a reactive **three-tier design token architecture** with subtree overrides via `ThemeScope`, dual OS4/OS3 visual styles, spring-animated UI density scaling, and a full **Monet HCT dynamic color engine** aligned with the `compose-miuix-ui/miuix` specification.
 
 ## `ThemeScope` Props & Events
 

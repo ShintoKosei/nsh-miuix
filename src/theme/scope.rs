@@ -634,6 +634,9 @@ pub fn ThemeScope(props: ThemeScopeProps, cx: Scope<ThemeScopeEvent>) -> impl In
         Some(theme_style),
         Some(scale_memo),
     );
+    if is_root_scope || props.surface.get_untracked() {
+        nsh_core::element::set_snap_to_window_margin(nsh_core::geometry::px(12.0));
+    }
     if is_root_scope && is_desktop() {
         effect(move || {
             let theme = crate::components::scroll_area::miuix_scrollbar_theme(t);

@@ -6,7 +6,7 @@
 
 [English](README.md) · **简体中文**
 
-基于纯安全 Rust 编写的 [Native Shell](https://github.com/longbridge/nsh) 原生模块（[nshm](https://nsh.dev/docs/nshm)，`#[native_module("nsh-miuix")]`），对官方 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（`v0.9.5+` HyperOS 4 标准）进行 **1:1 像素级、毛玻璃光学级与物理弹簧动效级复刻** —— 一套 Rust 核心同时驱动 **TSX** 与 **Rust** 跨平台应用。
+基于纯安全 Rust 编写的 [Native Shell](https://github.com/longbridge/nsh) 原生模块（[nshm](https://nsh.dev/docs/nshm)，`#[native_module("nsh-miuix")]`），遵循 Xiaomi HyperOS 4 与 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（`v0.9.5+`）设计规范原生实现 —— 一套 Rust 核心同时驱动 **TSX** 与 **Rust** 跨平台应用。
 
 [![NSH](https://img.shields.io/badge/NSH-0.9-16A34A)](https://nsh.dev)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%7C%201.97%2B-DEA584?logo=rust&logoColor=white)](https://github.com/ShintoKosei/nsh-miuix)
@@ -199,7 +199,7 @@ pub fn App() -> impl IntoElement {
 
 ## 运行官方示例展厅 (`gallery/`)
 
-`gallery/` 完整 1:1 复刻了官方 Miuix 示例应用（包含 5 大一级主页面、17+ 个二级子页面、`English` / `简体中文` 实时热切换、可拖拽 `AVG · LOW` 帧率监控胶囊及三段式桌面/平板/手机响应式布局）：
+`gallery/` 遵循 Miuix 设计规范构建了完整的全功能交互展厅（包含 5 大一级主页面、17+ 个二级子页面、`English` / `简体中文` 实时热切换、可拖拽 `AVG · LOW` 帧率监控胶囊及三段式桌面/平板/手机响应式布局）：
 
 ```sh
 cd gallery
@@ -236,7 +236,7 @@ npx skills add ShintoKosei/nsh-miuix
 
 ## 致谢与开源许可
 
-- 视觉设计语言、组件交互参数、`miuix-icons-symbol` 矢量轮廓及展厅页面结构 1:1 移植自 [**compose-miuix-ui/miuix**](https://github.com/compose-miuix-ui/miuix)（`Apache-2.0`）。
+- 视觉设计语言、组件交互规范、`miuix-icons-symbol` 矢量轮廓及展厅页面结构遵循 [**compose-miuix-ui/miuix**](https://github.com/compose-miuix-ui/miuix)（`Apache-2.0`）设计规范实现。
 - 跨平台原生渲染运行时与 `nsh/base` 无障碍行为原语由 [**Longbridge Native Shell (NSH)**](https://github.com/longbridge/nsh)（`Apache-2.0`）驱动。
 - 内置 `MiSans` 字体文件遵循 [Xiaomi MiSans 字体知识产权许可协议](https://hyperos.mi.com/font/en/)，完整第三方归属详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 

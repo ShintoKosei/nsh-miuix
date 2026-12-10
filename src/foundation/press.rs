@@ -11,6 +11,7 @@ use nsh_core::{
     TransformKind,
     element::{AnimatedValue, animated_value},
     prelude::*,
+    time::{Instant, now},
 };
 
 use crate::foundation::motion::MotionTokens;
@@ -61,7 +62,7 @@ pub struct PressController {
     has_scale: bool,
     size: Stored<(f32, f32)>,
     press_gen: Stored<u64>,
-    down_at_ms: Stored<u64>,
+    down_at: Stored<Option<Instant>>,
 }
 
 impl PressController {
@@ -82,7 +83,7 @@ impl PressController {
             has_scale: false,
             size: stored((160.0, 48.0)),
             press_gen: stored(0),
-            down_at_ms: stored(0),
+            down_at: stored(None),
         }
     }
 
@@ -103,7 +104,7 @@ impl PressController {
             has_scale: true,
             size: stored((160.0, 48.0)),
             press_gen: stored(0),
-            down_at_ms: stored(0),
+            down_at: stored(None),
         }
     }
 
@@ -122,7 +123,7 @@ impl PressController {
             has_scale: true,
             size: stored((160.0, 120.0)),
             press_gen: stored(0),
-            down_at_ms: stored(0),
+            down_at: stored(None),
         }
     }
 
@@ -317,7 +318,7 @@ impl PressController {
         }
         let next = self.press_gen.get().wrapping_add(1);
         self.press_gen.replace(next);
-        self.down_at_ms.replace(now_ms());
+        self.down_at.replace(Some(now()));
 
         let (w, h) = self.size.get();
         let strength = press_strength(w, h);
@@ -379,7 +380,11 @@ impl PressController {
             return;
         }
 
-        let elapsed = now_ms().saturating_sub(self.down_at_ms.try_with(|v| *v).unwrap_or(0));
+        let elapsed = self
+            .down_at
+            .try_with(|v| *v)
+            .flatten()
+            .map_or(0, |t| now().saturating_duration_since(t).as_millis() as u64);
         let scale_delay = 55_u64.saturating_sub(elapsed);
         let ind_delay = 200_u64.saturating_sub(elapsed);
 
@@ -438,11 +443,4 @@ impl PressController {
             el
         }
     }
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }

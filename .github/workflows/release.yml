@@ -79,9 +79,17 @@ jobs:
             RMDir /r "`$INSTDIR"
           SectionEnd
           "@ | Set-Content -Path installer.nsi -Encoding UTF8
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            foreach ($nsisDir in @("C:\Program Files (x86)\NSIS", "C:\Program Files\NSIS")) {
+              if (Test-Path "$nsisDir\makensis.exe") {
+                $env:PATH = "$nsisDir;$env:PATH"
+                break
+              }
+            }
+          }
           makensis installer.nsi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: demo-windows-x64
           path: dist/*
@@ -120,7 +128,7 @@ jobs:
           find out-deb -maxdepth 2 -name "*.tar.gz" -exec cp {} "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.tar.gz" \;
           find out-rpm -maxdepth 2 -name "*.rpm" -exec cp {} "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.rpm" \;
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: demo-linux-${{ matrix.arch }}
           path: dist/*
@@ -162,7 +170,7 @@ jobs:
           cp -R "$IOS_APP" "$RUNNER_TEMP/Payload/"
           (cd "$RUNNER_TEMP" && zip -qry "$GITHUB_WORKSPACE/dist/nsh-miuix-demo-ios-arm64-unsign.ipa" Payload)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: demo-apple
           path: dist/*
@@ -277,7 +285,7 @@ jobs:
           WEB_DIR=$(dirname "$(find out-web -maxdepth 3 -name 'index.html' | head -n 1)")
           tar -czf ../dist/nsh-miuix-demo-web.tar.gz -C "$WEB_DIR" .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: demo-web
           path: dist/*
@@ -286,9 +294,13 @@ jobs:
     name: Attest Provenance & Publish GitHub Release
     needs: [windows, linux, apple, android, web]
     runs-on: ubuntu-latest
+    environment: release
     steps:
+      - name: Checkout repository (for CHANGELOG.md)
+        uses: actions/checkout@v6
+
       - name: Download all platform artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
@@ -297,16 +309,43 @@ jobs:
         working-directory: release-assets
         run: sha256sum * > SHA256SUMS.txt
 
+      - name: Extract release notes for current tag from CHANGELOG.md
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          tag = os.environ.get("GITHUB_REF_NAME", "").strip()
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          sections = list(re.finditer(r"^## \[([^\]]+)\].*$", text, re.MULTILINE))
+          body = None
+          for i, m in enumerate(sections):
+              if m.group(1) == tag:
+                  start = m.end()
+                  end = sections[i + 1].start() if i + 1 < len(sections) else len(text)
+                  body = text[start:end].strip()
+                  break
+          if not body and sections:
+              start = sections[0].end()
+              end = sections[1].start() if len(sections) > 1 else len(text)
+              body = text[start:end].strip()
+          if not body:
+              body = f"Release {tag}"
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-body.md"
+          out.write_text(body + "\n", encoding="utf-8")
+          print(f"Extracted release notes for {tag or '<latest>'} ({len(body)} chars)")
+          PY
+
       - name: Generate SLSA Build Provenance Attestation
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "release-assets/*"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
-          draft: true
-          body_path: .github/RELEASE_NOTES_v0.1.0.md
-          generate_release_notes: true
+          draft: false
+          body_path: ${{ runner.temp }}/release-body.md
+          generate_release_notes: false
           files: release-assets/*

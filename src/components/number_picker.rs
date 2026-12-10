@@ -122,13 +122,6 @@ pub fn wheel_item_projection(d: f32, disabled: bool) -> (f32, f32) {
     (alpha.clamp(0.0, 1.0), scale.clamp(0.75, 1.0))
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 /// Miuix vertical wheel numeric picker with fixed center anchor and GPU-bound
 /// continuous drum physics (`AnimatedValue` + `spring(1.0, 400.0)`).
 #[component]
@@ -149,7 +142,7 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
     let drag_offset = stored(0.0_f32);
     let last_y = stored(None::<f32>);
     let last_vel = stored(0.0_f32); // rows / sec
-    let last_ts = stored(0_u64);
+    let last_ts = stored(None::<nsh_core::time::Instant>);
 
     let current = move || {
         let lo = min.get().min(max.get());
@@ -339,7 +332,7 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
             }
             anim_offset.stop();
             last_y.replace(Some(ev.location.y.0));
-            last_ts.replace(now_ms());
+            last_ts.replace(Some(nsh_core::time::now()));
             last_vel.replace(0.0);
         })
         .on_responder_move(move |ev: &ResponderEvent| {
@@ -349,9 +342,13 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
             let Some(prev) = last_y.replace(Some(ev.location.y.0)) else {
                 return;
             };
-            let now = now_ms();
-            let dt = (now.saturating_sub(last_ts.get())).max(8) as f32 / 1000.0;
-            last_ts.replace(now);
+            let t_now = nsh_core::time::now();
+            let elapsed_ms = last_ts
+                .replace(Some(t_now))
+                .map_or(0, |prev_t| {
+                    t_now.saturating_duration_since(prev_t).as_millis() as u64
+                });
+            let dt = elapsed_ms.max(8) as f32 / 1000.0;
 
             let dy = ev.location.y.0 - prev;
             let delta_rows = dy / rh_px;

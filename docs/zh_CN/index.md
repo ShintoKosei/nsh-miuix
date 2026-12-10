@@ -4,7 +4,7 @@ layout: home
 hero:
   name: nsh-miuix
   text: 面向 Native Shell 的 HyperOS 组件库
-  tagline: 纯安全 Rust 编写的 nshm 原生模块，一套实现同时驱动 TSX 与 Rust 应用 —— 1:1 像素级与物理弹簧级复刻官方 compose-miuix-ui/miuix。
+  tagline: 纯安全 Rust 编写的 nshm 原生模块，一套实现同时驱动 TSX 与 Rust 应用 —— 遵循 Xiaomi HyperOS 4 与 compose-miuix-ui/miuix 设计规范原生实现。
   image:
     src: /logo.png
     alt: nsh-miuix Logo

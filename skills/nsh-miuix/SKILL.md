@@ -5,7 +5,7 @@ description: Build Xiaomi HyperOS 4 / Miuix cross-platform apps on Native Shell 
 
 # nsh-miuix Skill (Native Shell 0.9)
 
-Use this skill when building or maintaining TSX or pure Rust Native Shell (`nsh 0.9+`) applications with **`nsh-miuix`**, a single safe Rust `nshm` native module (`#[native_module("nsh-miuix")]`) porting `compose-miuix-ui/miuix` 1:1.
+Use this skill when building or maintaining TSX or pure Rust Native Shell (`nsh 0.9+`) applications with **`nsh-miuix`**, a single safe Rust `nshm` native module (`#[native_module("nsh-miuix")]`) natively implementing the Xiaomi HyperOS 4 design language aligned with the `compose-miuix-ui/miuix` specification.
 
 ## 1. Install & `nsh.json` Setup
 

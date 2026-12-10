@@ -1,5 +1,6 @@
 /target
 /.cargo/
+/.cloudflare/
 /.nsh
 /gallery/.nsh
 /gallery/node_modules

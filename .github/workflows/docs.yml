@@ -76,7 +76,7 @@ jobs:
           bun run docs:build
 
       - name: Upload combined Docs + /demo Static Site Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: vitepress-site-with-demo
           path: docs/.vitepress/dist
