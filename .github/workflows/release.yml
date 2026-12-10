@@ -38,20 +38,20 @@ jobs:
         working-directory: gallery
         run: |
           nsh package --target windows -o out-win
-          $zip = Get-ChildItem out-win -Filter "*.zip" | Select-Object -First 1
+          $zip = Get-ChildItem out-win -Recurse -Filter "*.zip" | Select-Object -First 1
           New-Item -ItemType Directory -Force -Path ../dist | Out-Null
           if ($zip) {
             Copy-Item $zip.FullName "../dist/nsh-miuix-demo-windows-x64-portable.zip"
           }
-          $appDir = Get-ChildItem out-win -Directory | Select-Object -First 1
-          $srcDir = if ($appDir) { $appDir.FullName } else { (Resolve-Path "out-win").Path }
-          $exeFile = Get-ChildItem $srcDir -Filter "*.exe" | Select-Object -First 1
+          $exeFile = Get-ChildItem out-win -Recurse -Filter "*.exe" | Select-Object -First 1
           if (-not $exeFile -and $zip) {
             Expand-Archive -Path $zip.FullName -DestinationPath "out-win-extracted" -Force
-            $srcDir = (Resolve-Path "out-win-extracted").Path
-            $exeFile = Get-ChildItem $srcDir -Recurse -Filter "*.exe" | Select-Object -First 1
-            if ($exeFile) { $srcDir = $exeFile.DirectoryName }
+            $exeFile = Get-ChildItem "out-win-extracted" -Recurse -Filter "*.exe" | Select-Object -First 1
           }
+          if (-not $exeFile) {
+            throw "Packaged Windows .exe not found in out-win"
+          }
+          $srcDir = $exeFile.DirectoryName
           $exeName = $exeFile.Name
           @"
           !include "MUI2.nsh"
@@ -87,12 +87,22 @@ jobs:
               }
             }
           }
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            $env:PATH = "C:\Program Files (x86)\NSIS;$env:PATH"
+          }
           makensis installer.nsi
+          foreach ($f in @("..\dist\nsh-miuix-demo-windows-x64-setup.exe", "..\dist\nsh-miuix-demo-windows-x64-portable.zip")) {
+            if (-not (Test-Path $f) -or (Get-Item $f).Length -le 0) {
+              throw "Missing or empty Windows artifact: $f"
+            }
+          }
 
       - uses: actions/upload-artifact@v7
         with:
           name: demo-windows-x64
           path: dist/*
+          if-no-files-found: error
 
   linux:
     name: Linux (${{ matrix.arch }} .deb & .rpm)
@@ -113,7 +123,7 @@ jobs:
       - name: Install GTK4 / Linux system packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev
+          sudo apt-get install -y build-essential pkg-config file clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev
 
       - name: Install NSH CLI & Package .deb / .rpm
         shell: bash
@@ -124,14 +134,24 @@ jobs:
           cd gallery
           nsh package --target linux --format deb -o out-deb
           nsh package --target linux --format rpm -o out-rpm
-          find out-deb -maxdepth 2 -name "*.deb" -exec cp {} "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.deb" \;
-          find out-deb -maxdepth 2 -name "*.tar.gz" -exec cp {} "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.tar.gz" \;
-          find out-rpm -maxdepth 2 -name "*.rpm" -exec cp {} "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.rpm" \;
+          DEB_SRC="$(find out-deb -maxdepth 3 -name "*.deb" | head -n 1)"
+          TGZ_SRC="$(find out-deb -maxdepth 3 -name "*.tar.gz" | head -n 1)"
+          RPM_SRC="$(find out-rpm -maxdepth 3 -name "*.rpm" | head -n 1)"
+          cp "$DEB_SRC" "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.deb"
+          cp "$TGZ_SRC" "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.tar.gz"
+          cp "$RPM_SRC" "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.rpm"
+          for f in \
+            "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.deb" \
+            "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.tar.gz" \
+            "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.rpm"; do
+            test -s "$f"
+          done
 
       - uses: actions/upload-artifact@v7
         with:
           name: demo-linux-${{ matrix.arch }}
           path: dist/*
+          if-no-files-found: error
 
   apple:
     name: macOS (.dmg arm64 & x64) + iOS (unsign.ipa)
@@ -152,28 +172,47 @@ jobs:
           mkdir -p dist
           cd gallery
 
-          # 1. macOS Apple Silicon (.dmg)
+          # 1. macOS Apple Silicon (.dmg with .app bundle + Applications link)
           nsh package --target macos --arch arm64 -o out-macos-arm64
-          APP_ARM=$(find out-macos-arm64 -maxdepth 2 -name "*.app" | head -n 1)
-          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$APP_ARM" -ov -format UDZO "../dist/nsh-miuix-demo-macos-arm64.dmg"
+          APP_ARM=$(find out-macos-arm64 -maxdepth 3 -name "*.app" | head -n 1)
+          test -d "$APP_ARM"
+          rm -rf "$RUNNER_TEMP/dmg-arm64"
+          mkdir -p "$RUNNER_TEMP/dmg-arm64"
+          cp -R "$APP_ARM" "$RUNNER_TEMP/dmg-arm64/"
+          ln -s /Applications "$RUNNER_TEMP/dmg-arm64/Applications"
+          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$RUNNER_TEMP/dmg-arm64" -ov -format UDZO "../dist/nsh-miuix-demo-macos-arm64.dmg"
 
-          # 2. macOS Intel x86_64 (.dmg)
+          # 2. macOS Intel x86_64 (.dmg with .app bundle + Applications link)
           nsh package --target macos --arch x86_64 -o out-macos-x64
-          APP_X64=$(find out-macos-x64 -maxdepth 2 -name "*.app" | head -n 1)
-          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$APP_X64" -ov -format UDZO "../dist/nsh-miuix-demo-macos-x64.dmg"
+          APP_X64=$(find out-macos-x64 -maxdepth 3 -name "*.app" | head -n 1)
+          test -d "$APP_X64"
+          rm -rf "$RUNNER_TEMP/dmg-x64"
+          mkdir -p "$RUNNER_TEMP/dmg-x64"
+          cp -R "$APP_X64" "$RUNNER_TEMP/dmg-x64/"
+          ln -s /Applications "$RUNNER_TEMP/dmg-x64/Applications"
+          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$RUNNER_TEMP/dmg-x64" -ov -format UDZO "../dist/nsh-miuix-demo-macos-x64.dmg"
 
           # 3. iOS Unsigned .ipa (for TrollStore / SideStore / LiveContainer)
           nsh package --target ios -o out-ios
-          IOS_APP=$(find out-ios -maxdepth 2 -name "*.app" | head -n 1)
+          IOS_APP=$(find out-ios -maxdepth 3 -name "*.app" | head -n 1)
+          test -d "$IOS_APP"
           rm -rf "$RUNNER_TEMP/Payload"
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$IOS_APP" "$RUNNER_TEMP/Payload/"
           (cd "$RUNNER_TEMP" && zip -qry "$GITHUB_WORKSPACE/dist/nsh-miuix-demo-ios-arm64-unsign.ipa" Payload)
 
+          for f in \
+            "../dist/nsh-miuix-demo-macos-arm64.dmg" \
+            "../dist/nsh-miuix-demo-macos-x64.dmg" \
+            "$GITHUB_WORKSPACE/dist/nsh-miuix-demo-ios-arm64-unsign.ipa"; do
+            test -s "$f"
+          done
+
       - uses: actions/upload-artifact@v7
         with:
           name: demo-apple
           path: dist/*
+          if-no-files-found: error
 
   android:
     name: Android Universal (.apk)
@@ -284,15 +323,18 @@ jobs:
           nsh package --target web -o out-web
           WEB_DIR=$(dirname "$(find out-web -maxdepth 3 -name 'index.html' | head -n 1)")
           tar -czf ../dist/nsh-miuix-demo-web.tar.gz -C "$WEB_DIR" .
+          test -s ../dist/nsh-miuix-demo-web.tar.gz
 
       - uses: actions/upload-artifact@v7
         with:
           name: demo-web
           path: dist/*
+          if-no-files-found: error
 
   publish:
     name: Attest Provenance & Publish GitHub Release
     needs: [windows, linux, apple, android, web]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: release
     steps:
