@@ -11,6 +11,15 @@ documentation = "https://nsh-miuix.8526.nl/guide/getting-started"
 readme = "README.md"
 keywords = ["nshm", "nsh", "miuix", "hyperos", "ui"]
 categories = ["gui"]
+include = [
+  "/src/**",
+  "/assets/**",
+  "/themes/**",
+  "/Cargo.toml",
+  "/LICENSE",
+  "/THIRD-PARTY-NOTICES.md",
+  "/README.md",
+]
 
 [lib]
 path = "src/lib.rs"

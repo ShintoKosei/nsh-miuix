@@ -77,9 +77,13 @@ Unlike Compose Multiplatform where Miuix is split across multiple Gradle artifac
 
 ### Install via `nsh add`
 
-Install directly from GitHub (or from crates.io once published):
+Install from crates.io (recommended), or directly from GitHub:
 
 ```sh
+# Recommended (crates.io)
+nsh add nsh-miuix
+
+# Or from GitHub
 nsh add github:ShintoKosei/nsh-miuix
 ```
 
@@ -91,9 +95,7 @@ To share the exact Miuix palette with Tailwind utility classes (`bg-background`,
   "id": "com.example.miuixapp",
   "version": "0.1.0",
   "dependencies": {
-    "nsh-miuix": {
-      "github": "ShintoKosei/nsh-miuix"
-    }
+    "nsh-miuix": "0.1"
   }
 }
 ```

@@ -30,8 +30,11 @@ nsh --version
 
 ::: code-group
 
-```sh [TSX App (GitHub / Local Path)]
-# From GitHub
+```sh [TSX App (crates.io / GitHub)]
+# Recommended (crates.io)
+nsh add nsh-miuix
+
+# Or from GitHub
 nsh add github:ShintoKosei/nsh-miuix
 
 # Or from a local checkout
@@ -42,7 +45,9 @@ nsh add --path ../nsh-miuix
 [dependencies]
 nsh-core = "0.9"
 nsh-base = { version = "0.9", default-features = false }
-nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
+nsh-miuix = "0.1"
+# Or from GitHub:
+# nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
 ```
 
 :::
@@ -61,9 +66,7 @@ Mount `themes/default.json` in your app's `nsh.json` so Tailwind utilities (`bg-
   "icon": "./assets/icon.png",
   "theme": "./node_modules/nsh-miuix/themes/default.json",
   "dependencies": {
-    "nsh-miuix": {
-      "git": "https://github.com/ShintoKosei/nsh-miuix"
-    }
+    "nsh-miuix": "0.1"
   }
 }
 ```

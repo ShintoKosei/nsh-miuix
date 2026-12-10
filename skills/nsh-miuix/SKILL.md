@@ -10,6 +10,10 @@ Use this skill when building or maintaining TSX or pure Rust Native Shell (`nsh 
 ## 1. Install & `nsh.json` Setup
 
 ```sh
+# Recommended (crates.io)
+nsh add nsh-miuix
+
+# Or from GitHub
 nsh add github:ShintoKosei/nsh-miuix
 ```
 
@@ -22,7 +26,7 @@ Mount `themes/default.json` in `nsh.json` so Tailwind utilities (`bg-background`
   "version": "0.1.0",
   "theme": "./node_modules/nsh-miuix/themes/default.json",
   "dependencies": {
-    "nsh-miuix": { "github": "ShintoKosei/nsh-miuix" }
+    "nsh-miuix": "0.1"
   }
 }
 ```

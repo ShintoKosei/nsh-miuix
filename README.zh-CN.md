@@ -77,9 +77,13 @@
 
 ### 通过 `nsh add` 安装
 
-直接从 GitHub 仓库安装（发布至 crates.io 后亦可执行 `nsh add nsh-miuix`）：
+首选从 crates.io 正式源安装，亦可直接从 GitHub 仓库安装：
 
 ```sh
+# 首选（crates.io 正式源）
+nsh add nsh-miuix
+
+# 或从 GitHub Git 源安装
 nsh add github:ShintoKosei/nsh-miuix
 ```
 
@@ -91,9 +95,7 @@ nsh add github:ShintoKosei/nsh-miuix
   "id": "com.example.miuixapp",
   "version": "0.1.0",
   "dependencies": {
-    "nsh-miuix": {
-      "github": "ShintoKosei/nsh-miuix"
-    }
+    "nsh-miuix": "0.1"
   }
 }
 ```

@@ -30,8 +30,11 @@ nsh --version
 
 ::: code-group
 
-```sh [TSX 应用（GitHub / 本地路径）]
-# 直接从 GitHub 安装
+```sh [TSX 应用（crates.io / GitHub）]
+# 首选（crates.io 正式源）
+nsh add nsh-miuix
+
+# 或直接从 GitHub Git 源安装
 nsh add github:ShintoKosei/nsh-miuix
 
 # 或从本地检出目录添加
@@ -42,7 +45,9 @@ nsh add --path ../nsh-miuix
 [dependencies]
 nsh-core = "0.9"
 nsh-base = { version = "0.9", default-features = false }
-nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
+nsh-miuix = "0.1"
+# 或使用 Git 源：
+# nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
 ```
 
 :::
@@ -61,9 +66,7 @@ nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
   "icon": "./assets/icon.png",
   "theme": "./node_modules/nsh-miuix/themes/default.json",
   "dependencies": {
-    "nsh-miuix": {
-      "git": "https://github.com/ShintoKosei/nsh-miuix"
-    }
+    "nsh-miuix": "0.1"
   }
 }
 ```
