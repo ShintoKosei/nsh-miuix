@@ -287,7 +287,7 @@ export function ColorPage(props: { state: GalleryState }) {
         />
       ) : null}
 
-      <ScrollArea topInset={topInset()} bottomInset={bottomInset()}>
+      <ScrollArea topInset={topInset()} bottomInset={bottomInset()} emitScroll={false}>
         <View class={padClass()}>
           <ColorSection
             title={t("color.currentTheme")}

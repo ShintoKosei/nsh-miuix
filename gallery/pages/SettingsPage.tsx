@@ -75,7 +75,7 @@ export function SettingsPage(props: { state: GalleryState }) {
     return manual !== null ? manual : state.isWideScreen();
   });
 
-  const appVersion = `v${appInfo().version ?? "0.1.2"}`;
+  const appVersion = `v${appInfo().version ?? "0.1.3"}`;
 
   return (
     <ScrollSync>
@@ -89,7 +89,7 @@ export function SettingsPage(props: { state: GalleryState }) {
         />
       ) : null}
 
-      <ScrollArea topInset={topInset()} bottomInset={bottomInset()}>
+      <ScrollArea topInset={topInset()} bottomInset={bottomInset()} emitScroll={false}>
         <View class={padClass()}>
           {/* Top Preferences Card (Exact `SettingsPage.kt:114-137` — no invented summary) */}
           <Card>

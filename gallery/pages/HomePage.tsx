@@ -238,7 +238,7 @@ export function HomePage(props: { state: GalleryState }) {
         />
       ) : null}
 
-      <ScrollArea topInset={topInset()} bottomInset={bottomInset()}>
+      <ScrollArea topInset={topInset()} bottomInset={bottomInset()} emitScroll={false}>
         <View class={padClass()}>
           {/* 1. SearchBar (`SearchBarSection.kt:64-74`: bare suggestion Column, no invented Card) */}
           <SmallTitle text={t("home.searchBar")} />

@@ -5,11 +5,14 @@
 //! 3. Nested `NavStack` + `GlassSearchOverlay` + `SearchBar` strict LIFO Android Back press,
 //!    Android 14+ predictive back (`BackProgressEvent`), and zero-listener pass-through at root.
 
-use std::time::Duration;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
+};
 
 use nsh_core::{
-    BackPhase, BackProgressEvent, EventKind, PanEdge, ROOT_ID, Size as Viewport, geometry::Edges,
-    platform::Os, prelude::*,
+    BackPhase, BackProgressEvent, EventKind, MountItem, PanEdge, ROOT_ID, Size as Viewport,
+    animation::AnimationOp, geometry::Edges, platform::Os, prelude::*, time::Clock,
 };
 use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
@@ -733,5 +736,198 @@ fn tab_row_adaptive_equal_width_narrow_centering_and_transparent_tab_pane() {
     assert!(
         (scrolled_left - 127.0).abs() <= 4.0,
         "Dragging left past Tab 6 must rebound to max_scroll (~127px), got {scrolled_left:.2}"
+    );
+}
+
+// =========================================================================
+// 5. GlassNavigationBar trailing Search contraction preserves pill spring
+//    & PressDown immediately launches liquid flight (`GlassNavigationBar.kt`)
+// =========================================================================
+
+#[component]
+fn GlassNavBarTrailingSpringHarness() -> impl IntoElement {
+    let tab = signal(0_usize);
+    let show_search = computed(move || matches!(tab.get(), 1 | 2));
+
+    theme_scope().child(
+        view().w_full().h_full().p(px(16.0)).justify_end().child(
+            navigation_bar()
+                .floating(true)
+                .glass(true)
+                .show_trailing_action(move || show_search.get())
+                .trailing_action(
+                    icon_button()
+                        .icon(IconName::Search)
+                        .accessibility_label("Search"),
+                )
+                .child(
+                    navigation_bar_item()
+                        .label("Home")
+                        .icon(IconName::HomeScreen)
+                        .selected(move || tab.get() == 0)
+                        .on_press(move || tab.set(0)),
+                )
+                .child(
+                    navigation_bar_item()
+                        .label("Add")
+                        .icon(IconName::Add)
+                        .selected(move || tab.get() == 1)
+                        .on_press(move || tab.set(1)),
+                )
+                .child(
+                    navigation_bar_item()
+                        .label("Image")
+                        .icon(IconName::Photos)
+                        .selected(move || tab.get() == 2)
+                        .on_press(move || tab.set(2)),
+                )
+                .child(
+                    navigation_bar_item()
+                        .label("Settings")
+                        .icon(IconName::AppSettings)
+                        .selected(move || tab.get() == 3)
+                        .on_press(move || tab.set(3)),
+                ),
+        ),
+    )
+}
+
+#[test]
+fn navigation_bar_trailing_search_preserves_pill_spring_and_press_down_launches_liquid_flight() {
+    let config = EngineConfig {
+        viewport: Viewport::new(px(420.0), px(240.0)),
+        clock: Clock::manual(SystemTime::UNIX_EPOCH),
+        environment: Environment {
+            os: Os::Windows,
+            color_scheme: ColorScheme::Light,
+            reduce_motion: false,
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<GlassNavBarTrailingSpringHarness>())
+    };
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:glass-nav-bar-indicator").unwrap();
+    app.run_for(Duration::from_millis(120)).unwrap();
+
+    let ind_id = app.screen().id("id:glass-nav-bar-indicator").unwrap();
+    let cap_box0 = app
+        .screen()
+        .layout("id:glass-nav-bar-capsule")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let ind_box0 = app
+        .screen()
+        .layout("id:glass-nav-bar-indicator")
+        .unwrap()
+        .unwrap()
+        .bounds;
+
+    // Track GPU `cap_left_tx`/`cap_right_tx` frames and layout `MountItem::Frame` mutations.
+    let gpu_frames: Arc<Mutex<Vec<(f32, f32)>>> = Arc::new(Mutex::new(Vec::new()));
+    let ind_relayouts: Arc<Mutex<usize>> = Arc::new(Mutex::new(0));
+    let gpu_cb = Arc::clone(&gpu_frames);
+    let relayout_cb = Arc::clone(&ind_relayouts);
+    app.observe(move |_step, batch| {
+        let mut sets: Vec<f32> = Vec::new();
+        for item in &batch.items {
+            match item {
+                MountItem::Frame { id, .. } if *id == ind_id => {
+                    *relayout_cb.lock().unwrap() += 1;
+                }
+                MountItem::Animation(AnimationOp::Set { value, .. }) => {
+                    sets.push(*value);
+                }
+                _ => {}
+            }
+        }
+        if sets.len() >= 5 {
+            gpu_cb.lock().unwrap().push((sets[0], sets[1] + 24.0));
+        }
+    });
+
+    // 1. PressDown on "Add" (hold without releasing yet) MUST immediately launch liquid pill flight
+    app.drag_and_hold(
+        "label:Add",
+        point(px(0.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    app.run_for(Duration::from_millis(120)).unwrap();
+    let press_down_frames = gpu_frames.lock().unwrap().clone();
+    assert!(
+        press_down_frames.len() >= 3,
+        "PressDown on an unselected tab must immediately launch liquid spring frames before release (got {})",
+        press_down_frames.len()
+    );
+    let max_right_on_down = press_down_frames
+        .iter()
+        .map(|&(_, r)| r)
+        .fold(0.0_f32, f32::max);
+    let init_local_r = (ind_box0.origin.x.0 - cap_box0.origin.x.0) + ind_box0.size.width.0;
+    assert!(
+        max_right_on_down > init_local_r + 12.0,
+        "PressDown on Add must immediately stretch pill rightward before release: init_r={init_local_r:.1}, max_r={max_right_on_down:.1}"
+    );
+    app.drop_held().unwrap();
+    app.run_for(Duration::from_millis(450)).unwrap();
+
+    // 2. Click "Settings" (hides trailing Search -> capsule widens smoothly frame-by-frame)
+    //    and then click "Add" (shows trailing Search -> capsule shrinks smoothly frame-by-frame):
+    //    bar_w changes MUST NOT snap/kill the active pill spring!
+    gpu_frames.lock().unwrap().clear();
+    *ind_relayouts.lock().unwrap() = 0;
+
+    app.press("label:Settings").unwrap();
+    app.run_for(Duration::from_millis(500)).unwrap();
+    let widen_frames = gpu_frames.lock().unwrap().clone();
+    assert!(
+        widen_frames.len() >= 8,
+        "Switching Add -> Settings while trailing Search collapses must animate smoothly (>=8 GPU frames, got {})",
+        widen_frames.len()
+    );
+
+    gpu_frames.lock().unwrap().clear();
+    *ind_relayouts.lock().unwrap() = 0;
+    app.press("label:Add").unwrap();
+    app.run_for(Duration::from_millis(500)).unwrap();
+
+    let shrink_frames = gpu_frames.lock().unwrap().clone();
+    let relayouts = *ind_relayouts.lock().unwrap();
+    assert!(
+        shrink_frames.len() >= 8,
+        "Switching Settings -> Add while trailing Search expands must NOT snap/kill pill spring (>=8 GPU frames, got {})",
+        shrink_frames.len()
+    );
+    assert!(
+        relayouts <= 2,
+        "Pill indicator must avoid mid-flight Taffy relayouts during search contraction (got {relayouts})"
+    );
+    let cap_box_shrunk = app
+        .screen()
+        .layout("id:glass-nav-bar-capsule")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    assert!(
+        cap_box_shrunk.size.width.0 < cap_box0.size.width.0 - 40.0,
+        "Trailing Search icon must visibly contract capsule width: before={:.1} after={:.1}",
+        cap_box0.size.width.0,
+        cap_box_shrunk.size.width.0
+    );
+    let ind_box_final = app
+        .screen()
+        .layout("id:glass-nav-bar-indicator")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    assert!(
+        ind_box_final.origin.x.0 > cap_box_shrunk.origin.x.0 + 40.0
+            && (ind_box_final.origin.x.0 + ind_box_final.size.width.0)
+                < (cap_box_shrunk.origin.x.0 + cap_box_shrunk.size.width.0 - 40.0),
+        "Settled indicator must align cleanly on the contracted Add slot: ind={:?} cap={:?}",
+        ind_box_final,
+        cap_box_shrunk
     );
 }

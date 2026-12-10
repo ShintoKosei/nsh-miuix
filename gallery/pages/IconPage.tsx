@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, List, signal, View } from "nsh";
+import { Clipboard, computed, effect, List, platform, signal, View } from "nsh";
 import {
   BlurSurface,
   Button,
@@ -116,9 +116,48 @@ export function IconPage(props: { state: GalleryState }) {
   const searchOpen = signal(false);
   const query = signal("");
   const symbolWeight = signal(330);
-  // Quantized grid weight during fast slider drag (15-unit buckets -> 15x fewer D2D path rebuilds),
-  // snapping to exact `symbolWeight` on release (`onChangeEnd`).
+  // Quantized + Web-throttled grid weight during rapid slider drags (120ms / 50-unit bucket on Web,
+  // 15-unit bucket on native) to avoid flooding 100+ `<canvas>` repaints per frame; snaps to exact
+  // `symbolWeight` on release (`onChangeEnd`), while the single-icon detail Dialog stays 60fps live.
   const gridWeight = signal(330);
+  const isWeb = platform.os === "web";
+  let weightThrottleTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastWeightCommit = 0;
+  effect(() => () => {
+    if (weightThrottleTimer !== undefined) {
+      clearTimeout(weightThrottleTimer);
+      weightThrottleTimer = undefined;
+    }
+  });
+  const scheduleGridWeight = (raw: number) => {
+    const bucket = isWeb ? 50 : 15;
+    const q = Math.max(150, Math.min(700, Math.round(raw / bucket) * bucket));
+    if (gridWeight() === q) return;
+    if (!isWeb) {
+      gridWeight.set(q);
+      return;
+    }
+    const nowMs = Date.now();
+    const elapsed = nowMs - lastWeightCommit;
+    if (elapsed >= 120) {
+      lastWeightCommit = nowMs;
+      if (weightThrottleTimer !== undefined) {
+        clearTimeout(weightThrottleTimer);
+        weightThrottleTimer = undefined;
+      }
+      gridWeight.set(q);
+    } else if (weightThrottleTimer === undefined) {
+      weightThrottleTimer = setTimeout(() => {
+        weightThrottleTimer = undefined;
+        lastWeightCommit = Date.now();
+        const latest = Math.max(
+          150,
+          Math.min(700, Math.round(symbolWeight() / bucket) * bucket),
+        );
+        if (gridWeight() !== latest) gridWeight.set(latest);
+      }, 120 - elapsed);
+    }
+  };
   const selectedIcon = signal<string | null>(null);
   const retainedIcon = signal<string | null>(null);
   const detailWeight = signal(330);
@@ -173,6 +212,13 @@ export function IconPage(props: { state: GalleryState }) {
   const cardSurfaceBg = computed(() =>
     state.resolvedDark() ? "#242424" : "#ffffff",
   );
+  // Lightweight zero-AnimatedValue grid cell styles (pure CSS `:hover` / `:active`, zero Rust
+  // mouse callbacks or `on_layout` listeners across 580 icons).
+  const iconCellClass = computed(() =>
+    state.resolvedDark()
+      ? "flex-1 min-w-0 py-[10px] px-[4px] rounded-[12px] items-center justify-center gap-[6px] hover:bg-white/[0.08] active:bg-white/[0.14]"
+      : "flex-1 min-w-0 py-[10px] px-[4px] rounded-[12px] items-center justify-center gap-[6px] hover:bg-black/[0.06] active:bg-black/[0.12]",
+  );
 
   const renderSearchAction = () => (
     <IconButton
@@ -199,10 +245,6 @@ export function IconPage(props: { state: GalleryState }) {
       const r = row();
       return r.kind === "header" ? r.letter : "";
     });
-    const rowCells = computed(() => {
-      const r = row();
-      return r.kind === "row" ? r.cells : [];
-    });
     const rowStyle = computed(() => {
       const r = row();
       const first = r.kind === "row" && r.isFirst;
@@ -225,19 +267,22 @@ export function IconPage(props: { state: GalleryState }) {
           else={
             <View class="w-full px-[6px] flex-row gap-[4px]" style={rowStyle()}>
               {ICON_COL_INDICES.map((colIdx) => {
-                const hasSlot = computed(() => colIdx < rowCells().length);
-                const cellName = computed(() => rowCells()[colIdx] ?? null);
+                // Single memo per column slot; active column count reads shared `state.iconColumns()`.
+                const cellName = computed(() => {
+                  const r = row();
+                  return r.kind === "row" ? (r.cells[colIdx] ?? null) : null;
+                });
                 return (
-                  <If when={hasSlot()}>
+                  <If when={colIdx < state.iconColumns()}>
                     <If
                       when={cellName() !== null}
                       else={<View class="flex-1 min-w-0" />}
                     >
-                      <MorphTrigger
+                      <View
                         testID={withTestId ? `icon-cell-${cellName() ?? ""}` : undefined}
-                        class="flex-1 min-w-0"
-                        cornerRadius={12}
+                        role="button"
                         accessibilityLabel={cellName() ?? ""}
+                        class={iconCellClass()}
                         onPress={() => {
                           const n = cellName();
                           if (n) openDetail(n);
@@ -247,21 +292,19 @@ export function IconPage(props: { state: GalleryState }) {
                           if (n) copyName(n);
                         }}
                       >
-                        <View class="w-full py-[10px] px-[4px] items-center justify-center gap-[6px]">
-                          <Icon
-                            name={cellName() ?? "HomeScreen"}
-                            pixelSize={28}
-                            wght={gridWeight()}
-                          />
-                          <MiuixText
-                            class="truncate max-w-full"
-                            textType="footnote2"
-                            tone="muted"
-                          >
-                            {cellName() ?? ""}
-                          </MiuixText>
-                        </View>
-                      </MorphTrigger>
+                        <Icon
+                          name={cellName() ?? "HomeScreen"}
+                          pixelSize={28}
+                          wght={gridWeight()}
+                        />
+                        <MiuixText
+                          class="truncate max-w-full"
+                          textType="footnote2"
+                          tone="muted"
+                        >
+                          {cellName() ?? ""}
+                        </MiuixText>
+                      </View>
                     </If>
                   </If>
                 );
@@ -288,7 +331,7 @@ export function IconPage(props: { state: GalleryState }) {
         />
       ) : null}
 
-      <ScrollArea topInset={topInset()} bottomInset={bottomInset()}>
+      <ScrollArea topInset={topInset()} bottomInset={bottomInset()} emitScroll={false}>
         <View class={padClass()}>
           {/* Exact `IconPage.kt:320`: Original TopAppBar shows inline `SearchBar`;
               Glass TopAppBar uses the viewport-top floating GlassSearchOverlay below. */}
@@ -327,12 +370,16 @@ export function IconPage(props: { state: GalleryState }) {
                   onChange={(e) => {
                     const w = Math.round(e.value);
                     symbolWeight.set(w);
-                    const q = Math.max(150, Math.min(700, Math.round(w / 15) * 15));
-                    if (gridWeight() !== q) gridWeight.set(q);
+                    scheduleGridWeight(w);
                   }}
                   onChangeEnd={(e) => {
+                    if (weightThrottleTimer !== undefined) {
+                      clearTimeout(weightThrottleTimer);
+                      weightThrottleTimer = undefined;
+                    }
                     const w = Math.round(e.value);
                     symbolWeight.set(w);
+                    lastWeightCommit = Date.now();
                     gridWeight.set(w);
                   }}
                 />
@@ -384,7 +431,7 @@ export function IconPage(props: { state: GalleryState }) {
           if (!e.open) query.set("");
         }}
       >
-        <ScrollArea class="flex-1 min-h-0" bottomInset={bottomInset()}>
+        <ScrollArea class="flex-1 min-h-0" bottomInset={bottomInset()} emitScroll={false}>
           <View class={padClass()}>
             {filtered().length === 0 ? (
               <View class="w-full py-[48px] items-center justify-center">

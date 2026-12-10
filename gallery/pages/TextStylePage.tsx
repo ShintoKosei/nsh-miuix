@@ -86,7 +86,7 @@ export function TextStylePage(props: { state: GalleryState }) {
         />
       ) : null}
 
-      <ScrollArea topInset={topInset()} bottomInset={bottomInset()}>
+      <ScrollArea topInset={topInset()} bottomInset={bottomInset()} emitScroll={false}>
         <View class={padClass()}>
           {GROUPS.map((group) => (
             <View class="w-full flex-col">

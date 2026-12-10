@@ -1,21 +1,31 @@
 //! Shared dual-edge horizontal liquid drag-scrub engine aligned 1:1 with
-//! `compose-miuix-ui/miuix` `NavigationDragTarget.kt` + `GlassMotion.kt`:
-//! - Independent `left` and `right` `SpringChannel`s with asymmetric lead
-//!   (`folme(0.70, 0.40)`) / trail (`folme(0.75, 0.50)`) physics on click tab jumps
-//!   and release settle, creating genuine liquid pill stretching.
-//! - Continuous smooth horizontal drag tracking (`folme(1.0, 0.13)`) across all slot
-//!   boundaries (never switching to slow jump springs mid-drag!) with velocity-coupled
-//!   rubber-band tail (`trail = (|dx| * 4).min(60)`) and synchronous local coordinates.
-//! - Zero-layout-thrash GPU compositor output (`layout_x` frozen during flight while
-//!   `pill_tx` & `pill_scale_anim` drive compositor transforms at 120fps, syncing `layout_x`
-//!   once settled for exact layout bounds).
+//! `compose-miuix-ui/miuix` `GlassNavigationBar.kt`, `NavigationDragTarget.kt`,
+//! and `GlassMotion.kt`:
+//! - Immediate `PressDown` liquid spring launch toward the pressed slot with
+//!   `grab_offset` anchored to `pressedLeft` (`GlassNavigationBar.kt:453-456, 491`).
+//! - Dual-edge asymmetric lead (`folme(0.70, 0.40)`) / trail (`folme(0.75, 0.50)`)
+//!   liquid stretch on click jumps, release settle, and cross-slot drag crossings;
+//!   tight same-slot drag follow (`folme(1.0, 0.14)`) with velocity-coupled rubber
+//!   tail (`(|dx| * 4).min(60)`) inside the current slot (`NavigationDragTarget.kt:17-49`).
+//! - Non-destructive runtime slot-geometry retargeting (`update_slot_geometry` never
+//!   snaps or stops active springs when `bar_w` resizes, e.g. during trailing search
+//!   button contraction, preserving instantaneous spring velocity).
+//! - 100% zero-Taffy-relayout 3-piece GPU compositor capsule (`left cap` + `mid rect`
+//!   + `right cap` driven exclusively by `AnimatedValue` transforms, with CSS group
+//!   flattening on Web for 0px gap / 0% overlap seam at every DPR & scale) plus
+//!   VSync frame coalescing for high-frequency `pointermove` events.
 
 use nsh_core::{
-    element::{AnimatedValue, animated_value},
+    TransformKind,
+    element::{AnimatedValue, animated_value, os},
+    platform::Os,
     prelude::*,
 };
 
-use crate::foundation::motion::{FrameDriver, SpringChannel, SpringSpec};
+use crate::{
+    foundation::motion::{FrameDriver, SpringChannel, SpringSpec},
+    theme::theme,
+};
 
 /// Measured horizontal slot geometry inside a glass drag-scrub bar.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -48,50 +58,64 @@ impl DragPillAnim {
 /// Shared reactive controller for dual-edge liquid pill indicators across glass bars.
 #[derive(Clone, Copy)]
 pub(crate) struct GlassDragPill {
-    /// Settled layout X (frozen during motion so Taffy layout stays idle; synced once settled).
+    pill_h: f32,
+    cap_r: f32,
+    /// Settled layout X (frozen during drag/flight so Taffy stays idle; synced once settled).
     pub layout_x: Signal<f32>,
-    /// Live GPU compositor translateX relative to `layout_x`.
-    pub pill_tx: AnimatedValue,
+    /// Settled layout width (frozen during drag/flight; synced once settled).
+    pub layout_w: Signal<f32>,
+    /// Becomes `true` once initial slot geometry is known.
+    pub visible: Signal<bool>,
+    /// GPU compositor translateX for the left semicircle cap (`origin_left`).
+    pub cap_left_tx: AnimatedValue,
+    /// GPU compositor translateX for the right semicircle cap (`origin_left`).
+    pub cap_right_tx: AnimatedValue,
+    /// GPU compositor translateX for the middle flat rectangle (`origin_left`).
+    pub mid_tx: AnimatedValue,
+    /// GPU compositor scaleX (`mid_w / 100.0`) for the 100px-base middle rectangle.
+    pub mid_sx: AnimatedValue,
     /// Live GPU compositor press/release scale (`0.90 <-> 1.0`).
     pub pill_scale_anim: AnimatedValue,
-    /// Direct X signal (dirty-filtered `> 0.15px`) for bars sharing one custom layout node.
-    pub pill_x: Signal<f32>,
-    /// Indicator width (dirty-filtered `> 0.5px`; constant across equal-slot NavigationBars).
-    pub pill_w: Signal<f32>,
-    /// Direct scale signal (dirty-filtered) for `GlassNavigationRail`.
-    pub pill_scale: Signal<f32>,
     pub pressed: Signal<bool>,
     pub dragging: Signal<bool>,
     pub active_drag_idx: Signal<Option<usize>>,
     slots: Stored<Vec<DragSlot>>,
     settled_id: Stored<Option<u64>>,
+    pressed_slot_id: Stored<Option<u64>>,
     track_page_x: Stored<f32>,
     anim: Stored<DragPillAnim>,
     driver: FrameDriver,
-    // Gesture tracking state
+    // Gesture tracking + VSync input coalescing state
     down_valid: Stored<bool>,
     down_local_x: Stored<f32>,
     down_page_x: Stored<f32>,
     grab_offset: Stored<f32>,
     last_local_x: Stored<f32>,
+    pending_cur_x: Stored<Option<f32>>,
     cur_slot_idx: Stored<usize>,
     drag_claimed: Stored<bool>,
 }
 
 impl GlassDragPill {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(pill_height: f32) -> Self {
+        let h = pill_height.max(16.0);
         Self {
+            pill_h: h,
+            cap_r: h * 0.5,
             layout_x: signal(0.0_f32),
-            pill_tx: animated_value(0.0_f32),
+            layout_w: signal(0.0_f32),
+            visible: signal(false),
+            cap_left_tx: animated_value(0.0_f32),
+            cap_right_tx: animated_value(0.0_f32),
+            mid_tx: animated_value(0.0_f32),
+            mid_sx: animated_value(0.0_f32),
             pill_scale_anim: animated_value(1.0_f32),
-            pill_x: signal(0.0_f32),
-            pill_w: signal(0.0_f32),
-            pill_scale: signal(1.0_f32),
             pressed: signal(false),
             dragging: signal(false),
             active_drag_idx: signal(None),
             slots: stored(Vec::new()),
             settled_id: stored(None),
+            pressed_slot_id: stored(None),
             track_page_x: stored(0.0_f32),
             anim: stored(DragPillAnim::new()),
             driver: FrameDriver::new(),
@@ -100,9 +124,128 @@ impl GlassDragPill {
             down_page_x: stored(0.0_f32),
             grab_offset: stored(0.0_f32),
             last_local_x: stored(0.0_f32),
+            pending_cur_x: stored(None),
             cur_slot_idx: stored(0),
             drag_claimed: stored(false),
         }
+    }
+
+    /// Renders a 100% zero-Taffy-relayout 3-piece GPU compositor capsule (`left cap` + `mid` +
+    /// `right cap`) driven exclusively by `AnimatedValue` transforms, plus an optional settled-only
+    /// `test_id` anchor for layout inspection after rest.
+    pub(crate) fn render_gpu_pill<V, F>(
+        self,
+        top_px: f32,
+        test_id_anchor: Option<&'static str>,
+        is_visible: V,
+        fill_color: F,
+    ) -> View
+    where
+        V: Fn() -> bool + Copy + 'static,
+        F: Fn() -> AdaptiveColor + Copy + 'static,
+    {
+        let t = theme();
+        let pill_h = self.pill_h;
+        let cap_r = self.cap_r;
+        let is_web = os() == Os::Web;
+        let hidden = move || !is_visible() || !self.visible.get();
+
+        // On Web, put alpha on the outer compositing group and render 3 opaque solid RGB pieces
+        // with 0.5px overlap into the caps -> CSS Porter-Duff group flattening guarantees 0px gap
+        // AND 0% double-alpha seam at every DPR (100%/125%/150%/200%) and every scale (0.90..1.0).
+        // On native GPUI, render exact non-overlapping integer-aligned pieces with `fill_color`.
+        let piece_bg = move || {
+            let c = fill_color();
+            if is_web {
+                AdaptiveColor::new(Hsla { a: 1.0, ..c.light }, Hsla { a: 1.0, ..c.dark })
+            } else {
+                c
+            }
+        };
+
+        let left_cap = view()
+            .test_id("glass-pill-cap-l")
+            .absolute()
+            .top(px(top_px))
+            .left(px(0.0))
+            .w(px(cap_r))
+            .h(px(pill_h))
+            .rounded_l(px(cap_r))
+            .origin_left()
+            .bind_translate_x(&self.cap_left_tx)
+            .bind_scale(&self.pill_scale_anim)
+            .bg(piece_bg)
+            .pointer_events(PointerEvents::None);
+
+        let mid_rect = view()
+            .test_id("glass-pill-mid")
+            .absolute()
+            .top(px(top_px))
+            .left(px(0.0))
+            .w(px(100.0))
+            .h(px(pill_h))
+            .origin_left()
+            .bind_translate_x(&self.mid_tx)
+            .bind_transform(TransformKind::ScaleX, &self.mid_sx)
+            .bind_transform(TransformKind::ScaleY, &self.pill_scale_anim)
+            .bg(piece_bg)
+            .pointer_events(PointerEvents::None);
+
+        let right_cap = view()
+            .test_id("glass-pill-cap-r")
+            .absolute()
+            .top(px(top_px))
+            .left(px(0.0))
+            .w(px(cap_r))
+            .h(px(pill_h))
+            .rounded_r(px(cap_r))
+            .origin_left()
+            .bind_translate_x(&self.cap_right_tx)
+            .bind_scale(&self.pill_scale_anim)
+            .bg(piece_bg)
+            .pointer_events(PointerEvents::None);
+
+        let mut gpu_group = view()
+            .absolute()
+            .inset_0()
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true)
+            .style_when(hidden, |s| s.hidden())
+            .child(left_cap)
+            .child(mid_rect)
+            .child(right_cap);
+
+        if is_web {
+            gpu_group = gpu_group.opacity(move || {
+                let c = fill_color();
+                if t.is_dark() { c.dark.a } else { c.light.a }
+            });
+        }
+
+        let mut root = view()
+            .absolute()
+            .inset_0()
+            .pointer_events(PointerEvents::None)
+            .accessibility_elements_hidden(true)
+            .child(gpu_group);
+
+        if let Some(tid) = test_id_anchor {
+            root = root.child(
+                view()
+                    .test_id(tid)
+                    .absolute()
+                    .top(px(top_px))
+                    .left(move || px(self.layout_x.get()))
+                    .w(move || px(self.layout_w.get()))
+                    .h(px(pill_h))
+                    .bg(AdaptiveColor::TRANSPARENT)
+                    .pointer_events(PointerEvents::None)
+                    .accessibility_elements_hidden(true)
+                    .style_when(hidden, |s| s.hidden()),
+            );
+        }
+
+        root
     }
 
     pub(crate) fn upsert_slot(self, slot: DragSlot) {
@@ -116,10 +259,8 @@ impl GlassDragPill {
         });
         if !self.dragging.get_untracked() && self.settled_id.get() == Some(slot.id) && slot.w > 1.0
         {
-            let snap_resize = self
-                .anim
-                .with(|a| !a.initialized || (!a.left.active && !a.right.active));
-            self.sync_settled_slot(slot.id, snap_resize);
+            let first_init = self.anim.with(|a| !a.initialized);
+            self.sync_settled_slot(slot.id, first_init);
         }
     }
 
@@ -148,7 +289,10 @@ impl GlassDragPill {
         self.update_slot_geometry(next_slots, None, force_snap);
     }
 
-    /// Updates slot coordinates on layout/resize without interrupting an active liquid pill flight.
+    /// Updates slot coordinates on layout/resize (`GlassNavigationBar.kt:308-321`):
+    /// - Snaps ONLY on first initialization (`!anim.initialized`), explicit `force_snap`, or `reduce_motion()`.
+    /// - During runtime width changes (e.g. trailing search icon spring contraction or active pill flight),
+    ///   retargets `(left, right)` springs WITHOUT stopping `driver` or zeroing instantaneous velocity!
     pub(crate) fn update_slot_geometry(
         self,
         next_slots: Vec<DragSlot>,
@@ -156,23 +300,52 @@ impl GlassDragPill {
         force_snap: bool,
     ) {
         self.slots.replace(next_slots);
-        let id = match settled {
+        let target_id = match settled {
             Some(id) => {
                 self.settled_id.replace(Some(id));
                 id
             }
-            None => match self.settled_id.get() {
-                Some(id) => id,
-                None => return,
-            },
+            None => {
+                if self.pressed.get_untracked()
+                    && !self.dragging.get_untracked()
+                    && let Some(pid) = self.pressed_slot_id.get()
+                {
+                    pid
+                } else if let Some(id) = self.settled_id.get() {
+                    id
+                } else {
+                    return;
+                }
+            }
         };
         if self.dragging.get_untracked() {
             return;
         }
-        if !force_snap && self.driver.is_running() {
+        let Some((_, slot)) = self.slot_by_id(target_id) else {
             return;
+        };
+        let target_l = slot.x;
+        let target_r = slot.x + slot.w;
+        let should_snap = force_snap || reduce_motion() || !self.anim.with(|a| a.initialized);
+        if should_snap {
+            self.driver.stop();
+            self.anim.with(|a| {
+                a.left.snap(target_l);
+                a.right.snap(target_r);
+                a.initialized = true;
+            });
+            self.publish_frame(true);
+        } else {
+            // Preserve spring velocity while smoothly tracking the moving slot coordinates!
+            let already_targeted = self.anim.with(|a| {
+                (a.left.target - target_l).abs() <= 0.15
+                    && (a.right.target - target_r).abs() <= 0.15
+            });
+            if !already_targeted {
+                self.set_dual_edge_targets(target_l, target_r, false, None);
+                self.run_loop();
+            }
         }
-        self.sync_settled_slot(id, true);
     }
 
     pub(crate) fn remove_slot(self, id: u64) {
@@ -291,14 +464,21 @@ impl GlassDragPill {
             });
             self.publish_frame(true);
         } else {
-            self.set_dual_edge_targets(target_l, target_r, false);
+            self.set_dual_edge_targets(target_l, target_r, false, None);
             self.run_loop();
         }
     }
 
-    /// Drives left & right edges: tight responsive `folme(1.0, 0.13)` while actively dragging,
-    /// or asymmetric lead (`0.70, 0.40`) / trail (`0.75, 0.50`) liquid jump on tap / release settle.
-    fn set_dual_edge_targets(self, target_l: f32, target_r: f32, fast_follow: bool) {
+    /// Drives left & right edges (`GlassMotion.kt` & `NavigationDragTarget.kt:17-22`):
+    /// - `following == true`: tight same-slot drag follow `folme(1.0, 0.14)` on both edges.
+    /// - `following == false`: asymmetric lead (`0.70, 0.40`) / trail (`0.75, 0.50`) liquid stretch.
+    fn set_dual_edge_targets(
+        self,
+        target_l: f32,
+        target_r: f32,
+        following: bool,
+        moving_right_hint: Option<bool>,
+    ) {
         self.anim.with(|a| {
             if !a.initialized {
                 a.left.snap(target_l);
@@ -306,14 +486,14 @@ impl GlassDragPill {
                 a.initialized = true;
                 return;
             }
-            if fast_follow {
-                let spec = SpringSpec::folme(1.0, 0.13);
+            if following {
+                let spec = SpringSpec::folme(1.0, 0.14);
                 a.left.set_target(target_l, spec);
                 a.right.set_target(target_r, spec);
             } else {
                 let lead = SpringSpec::folme(0.70, 0.40);
                 let trail = SpringSpec::folme(0.75, 0.50);
-                let moving_right = target_l + target_r >= a.left.value + a.right.value;
+                let moving_right = moving_right_hint.unwrap_or_else(|| target_l > a.left.value);
                 if moving_right {
                     a.right.set_target(target_r, lead);
                     a.left.set_target(target_l, trail);
@@ -325,9 +505,13 @@ impl GlassDragPill {
         });
     }
 
+    /// Immediate `PressDown` response (`GlassNavigationBar.kt:453-456, 491`):
+    /// locks `grab_offset` relative to `pressedLeft`, shrinks scale to `0.90`, and immediately
+    /// launches asymmetric dual-edge liquid flight toward the pressed slot.
     pub(crate) fn on_touch_start(self, local_x: f32, page_x: f32) {
         self.down_valid.replace(true);
         self.drag_claimed.replace(false);
+        self.pending_cur_x.replace(None);
         self.down_local_x.replace(local_x);
         self.down_page_x.replace(page_x);
         self.last_local_x.replace(local_x);
@@ -336,47 +520,102 @@ impl GlassDragPill {
             if slot.disabled {
                 return;
             }
+            self.pressed.set(true);
             self.active_drag_idx.set(Some(idx));
-            if self.settled_id.get() == Some(slot.id) {
-                self.pressed.set(true);
-                self.animate_scale(0.90, SpringSpec::folme(0.99, 0.15));
+            self.pressed_slot_id.replace(Some(slot.id));
+            self.cur_slot_idx.replace(idx);
+            self.grab_offset
+                .replace((local_x - slot.x).clamp(0.0, slot.w.max(1.0)));
+            self.animate_scale(0.90, SpringSpec::folme(0.99, 0.15));
+
+            let target_l = slot.x;
+            let target_r = slot.x + slot.w;
+            if reduce_motion() {
+                self.anim.with(|a| {
+                    a.left.snap(target_l);
+                    a.right.snap(target_r);
+                    a.initialized = true;
+                });
+                self.publish_frame(false);
+            } else {
+                let already_there = self.anim.with(|a| {
+                    a.initialized
+                        && (a.left.target - target_l).abs() <= 0.25
+                        && (a.right.target - target_r).abs() <= 0.25
+                });
+                if !already_there {
+                    self.set_dual_edge_targets(target_l, target_r, false, None);
+                    self.run_loop();
+                }
             }
         }
     }
 
     pub(crate) fn on_slot_press_down(self, id: u64) {
         self.drag_claimed.replace(false);
+        if self.down_valid.get() && self.pressed_slot_id.get() == Some(id) {
+            return;
+        }
         if let Some((idx, slot)) = self.slot_by_id(id) {
             if slot.disabled {
                 return;
             }
+            self.pressed.set(true);
             self.active_drag_idx.set(Some(idx));
-            if self.settled_id.get() == Some(slot.id) {
-                self.pressed.set(true);
-                self.animate_scale(0.90, SpringSpec::folme(0.99, 0.15));
+            self.pressed_slot_id.replace(Some(slot.id));
+            self.cur_slot_idx.replace(idx);
+            if !self.down_valid.get() {
+                self.grab_offset.replace(slot.w * 0.5);
+            }
+            self.animate_scale(0.90, SpringSpec::folme(0.99, 0.15));
+
+            let target_l = slot.x;
+            let target_r = slot.x + slot.w;
+            if reduce_motion() {
+                self.anim.with(|a| {
+                    a.left.snap(target_l);
+                    a.right.snap(target_r);
+                    a.initialized = true;
+                });
+                self.publish_frame(false);
+            } else {
+                let already_there = self.anim.with(|a| {
+                    a.initialized
+                        && (a.left.target - target_l).abs() <= 0.25
+                        && (a.right.target - target_r).abs() <= 0.25
+                });
+                if !already_there {
+                    self.set_dual_edge_targets(target_l, target_r, false, None);
+                    self.run_loop();
+                }
             }
         }
     }
 
-    pub(crate) fn on_touch_end_without_drag(self) {
+    pub(crate) fn on_touch_end_without_drag(self, cancelled: bool) {
         self.down_valid.replace(false);
+        self.pending_cur_x.replace(None);
+        self.pressed_slot_id.replace(None);
         if self.dragging.get_untracked() {
             return;
         }
         self.pressed.set(false);
         self.active_drag_idx.set(None);
         self.animate_scale(1.0, SpringSpec::folme(0.99, 0.30));
+        if cancelled && let Some(settled) = self.settled_id.get() {
+            self.sync_settled_slot(settled, false);
+        }
     }
 
     /// Starts a horizontal drag-scrub session using exact synchronous capsule-local coordinates.
-    /// Prefers `down_local_x` recorded by child `TouchPhase::Start` (`slot_x + p.location.x`),
-    /// because parent `ResponderEvent.location` stays relative to the original child hit target.
+    /// Prefers `down_local_x` & `grab_offset` anchored at `pressedLeft` from `TouchPhase::Start`.
     pub(crate) fn on_drag_start_local(self, fallback_start_local_x: f32, delta_x: f32) -> bool {
         let (min_x, max_r) = self.track_bounds();
         if max_r <= min_x + 1.0 {
             return false;
         }
-        let start_local_x = if self.down_valid.get() {
+        let had_down = self.down_valid.get();
+        let start_local_x = if had_down {
             self.down_local_x.get()
         } else {
             fallback_start_local_x
@@ -385,44 +624,51 @@ impl GlassDragPill {
         self.down_valid.replace(true);
         self.down_local_x.replace(start_local_x);
         self.last_local_x.replace(cur_x);
+        self.pending_cur_x.replace(None);
 
-        let settled = self
-            .settled_id
-            .get()
-            .and_then(|id| self.slot_by_id(id))
-            .or_else(|| self.slot_at_x(start_local_x));
-        let Some((s_idx, s_slot)) = settled else {
+        let touched = self
+            .slot_at_x(start_local_x)
+            .or_else(|| self.settled_id.get().and_then(|id| self.slot_by_id(id)));
+        let Some((s_idx, s_slot)) = touched else {
             return false;
         };
 
-        // Lock grab offset relative to the touched slot (`GlassNavigationBar.kt:491`).
-        let grab = if let Some((_, touched)) = self.slot_at_x(start_local_x) {
-            (start_local_x - touched.x).clamp(0.0, touched.w.max(1.0))
-        } else {
-            s_slot.w * 0.5
-        };
-        self.grab_offset.replace(grab);
-        self.cur_slot_idx.replace(s_idx);
+        // Preserve `pressedLeft` grab anchor (`GlassNavigationBar.kt:491`) instead of unfinished lag.
+        if !had_down {
+            self.grab_offset
+                .replace((start_local_x - s_slot.x).clamp(0.0, s_slot.w.max(1.0)));
+            self.cur_slot_idx.replace(s_idx);
+        }
         self.drag_claimed.replace(true);
         self.dragging.set(true);
         self.pressed.set(true);
         self.animate_scale(0.90, SpringSpec::folme(0.99, 0.15));
 
-        self.apply_drag_local(cur_x, 0.0);
+        self.apply_drag_local(cur_x, delta_x);
         true
     }
 
+    /// O(1) VSync-coalesced pointer move: records only the latest target coordinate and lets
+    /// the running `FrameDriver` consume it once per rendered frame.
     pub(crate) fn on_drag_move_local(self, delta_x: f32) {
         if !self.dragging.get_untracked() {
             return;
         }
         let cur_x = self.down_local_x.get() + delta_x;
-        let dx = cur_x - self.last_local_x.get();
-        self.last_local_x.replace(cur_x);
-        self.apply_drag_local(cur_x, dx);
+        if reduce_motion() {
+            let dx = cur_x - self.last_local_x.get();
+            self.last_local_x.replace(cur_x);
+            self.apply_drag_local(cur_x, dx);
+            return;
+        }
+        self.pending_cur_x.replace(Some(cur_x));
+        if !self.driver.is_running() {
+            self.run_loop();
+        }
     }
 
     pub(crate) fn on_drag_end_local(self, delta_x: f32, cancelled: bool) -> Option<u64> {
+        self.pending_cur_x.replace(None);
         let cur_x = self.down_local_x.get() + delta_x;
         self.finish_drag_local(cur_x, cancelled)
     }
@@ -447,6 +693,8 @@ impl GlassDragPill {
         self.on_drag_end_local(delta_x, cancelled)
     }
 
+    /// Exact `NavigationDragTarget.kt:17-49` cross-slot dual-edge liquid stretch vs same-slot
+    /// tight follow (`folme(1.0, 0.14)` + `<= 60px` velocity rubber trail).
     fn apply_drag_local(self, cur_x: f32, dx: f32) {
         let (min_x, max_r) = self.track_bounds();
         if max_r <= min_x + 1.0 {
@@ -455,44 +703,52 @@ impl GlassDragPill {
         let Some((next_idx, next_slot)) = self.slot_at_x(cur_x) else {
             return;
         };
+        let prev_idx = self.cur_slot_idx.get();
+        let changed_item = next_idx != prev_idx;
         self.cur_slot_idx.replace(next_idx);
         if self.active_drag_idx.get_untracked() != Some(next_idx) {
             self.active_drag_idx.set(Some(next_idx));
         }
 
-        let pill_w = next_slot.w.min(max_r - min_x).max(16.0);
+        let pill_w = next_slot.w.min(max_r - min_x).max(self.pill_h);
         let grab = self.grab_offset.get().clamp(0.0, pill_w);
         let max_left = (max_r - pill_w).max(min_x);
-        let chip_l = (cur_x - grab).clamp(min_x, max_left);
-        let chip_r = chip_l + pill_w;
+        let start = (cur_x - grab).clamp(min_x, max_left);
+        let end = start + pill_w;
 
-        let at_edge = (dx > 0.0 && chip_l >= max_left - 0.5) || (dx < 0.0 && chip_l <= min_x + 0.5);
-        let trail = if at_edge || dx.abs() < 0.05 {
+        let trail = if changed_item || dx.abs() < 0.05 {
             0.0
         } else {
             (dx.abs() * 4.0).min(60.0)
         };
-
-        let (target_l, target_r) = if dx > 0.05 {
-            ((chip_l - trail).max(min_x), chip_r)
-        } else if dx < -0.05 {
-            (chip_l, (chip_r + trail).min(max_r))
+        let target_l = if dx > 0.05 && end < max_r - 0.5 {
+            start - trail
         } else {
-            (chip_l, chip_r)
+            start
+        };
+        let target_r = if dx < -0.05 && start > min_x + 0.5 {
+            end + trail
+        } else {
+            end
         };
 
         if reduce_motion() {
             self.anim.with(|a| {
-                a.left.snap(chip_l);
-                a.right.snap(chip_r);
+                a.left.snap(start);
+                a.right.snap(end);
                 a.initialized = true;
             });
             self.publish_frame(false);
         } else {
-            // Keep fast responsive tracking continuously while dragging — NEVER drop back to
-            // slow 0.40s/0.50s tab-jump springs mid-drag across icon boundaries!
-            self.set_dual_edge_targets(target_l, target_r, true);
-            self.run_loop();
+            let moving_right = if dx.abs() >= 0.05 {
+                Some(dx > 0.0)
+            } else {
+                None
+            };
+            self.set_dual_edge_targets(target_l, target_r, !changed_item, moving_right);
+            if !self.driver.is_running() {
+                self.run_loop();
+            }
         }
     }
 
@@ -502,6 +758,8 @@ impl GlassDragPill {
         }
         self.dragging.set(false);
         self.down_valid.replace(false);
+        self.pending_cur_x.replace(None);
+        self.pressed_slot_id.replace(None);
         self.pressed.set(false);
         self.active_drag_idx.set(None);
         self.animate_scale(1.0, SpringSpec::folme(0.99, 0.30));
@@ -529,8 +787,8 @@ impl GlassDragPill {
     fn animate_scale(self, target: f32, spec: SpringSpec) {
         if reduce_motion() {
             self.anim.with(|a| a.scale.snap(target));
-            self.pill_scale.set(target);
             self.pill_scale_anim.set(target);
+            self.publish_frame(false);
         } else {
             self.anim.with(|a| a.scale.set_target(target, spec));
             self.run_loop();
@@ -542,42 +800,67 @@ impl GlassDragPill {
         let (raw_l, raw_r, sc) = self
             .anim
             .with(|a| (a.left.value, a.right.value, a.scale.value));
-        let (disp_l, disp_w) = if max_r > min_x + 1.0 {
-            let l = raw_l.clamp(min_x, (max_r - 16.0).max(min_x));
-            let r = raw_r.clamp((l + 16.0).min(max_r), max_r);
-            (l, (r - l).max(0.0))
+        let min_w = self.pill_h.min((max_r - min_x).max(0.0));
+        let (disp_l, disp_r) = if max_r > min_x + 1.0 {
+            let l = raw_l.clamp(min_x, (max_r - min_w).max(min_x));
+            let r = raw_r.clamp((l + min_w).min(max_r), max_r);
+            (l, r)
         } else {
-            (raw_l, (raw_r - raw_l).max(0.0))
+            (raw_l, raw_r.max(raw_l))
         };
-        let clamped_sc = sc.clamp(0.84, 1.08);
+        let disp_w = (disp_r - disp_l).max(0.0);
+        let s = sc.clamp(0.84, 1.08);
+        let cap_r = self.cap_r;
 
+        // Compute pixel-aligned 3-piece GPU capsule transforms (ZERO Taffy relayout during flight!).
+        let is_web = os() == Os::Web;
+        let (l, r, cap_w) = if (s - 1.0).abs() < 0.002 {
+            let li = disp_l.round();
+            let ri = disp_r.round().max(li + cap_r * 2.0);
+            (li, ri, cap_r)
+        } else {
+            let cx = (disp_l + disp_r) * 0.5;
+            let cap_w = cap_r * s;
+            let half = ((disp_r - disp_l) * 0.5 * s).max(cap_w);
+            (cx - half, cx + half, cap_w)
+        };
+        let mid_w = (r - l - cap_w * 2.0).max(0.0);
+
+        self.cap_left_tx.set(l);
+        self.cap_right_tx.set(r - cap_w);
+        if is_web {
+            // 0.5px overlap inside CSS isolated group -> 0px hairline gap & 0% double-alpha seam.
+            self.mid_tx.set(l + cap_w - 0.5);
+            self.mid_sx.set((mid_w + 1.0) / 100.0);
+        } else {
+            self.mid_tx.set(l + cap_w);
+            self.mid_sx.set(mid_w / 100.0);
+        }
+        self.pill_scale_anim.set(s);
+
+        if disp_w > 1.0 && !self.visible.get_untracked() {
+            self.visible.set(true);
+        }
         if settled {
             if (self.layout_x.get_untracked() - disp_l).abs() > 0.15 {
                 self.layout_x.set(disp_l);
             }
-            self.pill_tx.set(0.0);
-        } else {
-            let base_x = self.layout_x.get_untracked();
-            self.pill_tx.set(disp_l - base_x);
-        }
-
-        if (self.pill_x.get_untracked() - disp_l).abs() > 0.15 {
-            self.pill_x.set(disp_l);
-        }
-        let prev_w = self.pill_w.get_untracked();
-        if prev_w < 1.0 || (prev_w - disp_w).abs() > 0.5 || settled {
-            if (prev_w - disp_w).abs() > 0.15 {
-                self.pill_w.set(disp_w);
+            if (self.layout_w.get_untracked() - disp_w).abs() > 0.15 {
+                self.layout_w.set(disp_w);
             }
-        }
-        self.pill_scale_anim.set(clamped_sc);
-        if (self.pill_scale.get_untracked() - clamped_sc).abs() > 0.002 {
-            self.pill_scale.set(clamped_sc);
         }
     }
 
     fn run_loop(self) {
         self.driver.start(move |dt| {
+            // Consume VSync-coalesced pointer drag sample once per frame.
+            if self.dragging.get_untracked()
+                && let Some(cur_x) = self.pending_cur_x.replace(None)
+            {
+                let dx = cur_x - self.last_local_x.get();
+                self.last_local_x.replace(cur_x);
+                self.apply_drag_local(cur_x, dx);
+            }
             let moving = self.anim.with(|a| {
                 let mut m = false;
                 m |= a.left.step(dt);
@@ -585,9 +868,10 @@ impl GlassDragPill {
                 m |= a.scale.step(dt);
                 m
             });
-            let settled = !moving && !self.dragging.get_untracked();
+            let settled =
+                !moving && !self.dragging.get_untracked() && !self.pressed.get_untracked();
             self.publish_frame(settled);
-            moving
+            moving || self.pending_cur_x.get().is_some()
         });
     }
 }

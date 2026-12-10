@@ -2,6 +2,51 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.1.3] - 2026-12-11
+
+[English](#en-v013) · [简体中文](#zh-v013)
+
+---
+
+<a id="en-v013"></a>
+
+### 🌍 English
+
+**nsh-miuix v0.1.3** delivers native-grade glass pill liquid physics and Web Wasm 60fps interaction performance across `NavigationBar`, `GlassNavigationRail`, `TabRow`, `ScrollArea`, and `IconPage`.
+
+#### 🐛 Bug Fixes & Performance
+
+- 💧 **Continuous `GlassNavigationBar` Search Contraction & 1:1 Upstream Liquid Stretch (`GlassNavigationBar.kt` / `NavigationDragTarget.kt`)**:
+  - Fixed `NavigationBar`'s `.on_layout` passing `force_snap = true` whenever the trailing Search button expands/contracts (`trail_driver`), which previously killed the active pill spring on frame 1; `GlassDragPill::update_slot_geometry` now retargets `(left, right)` springs dynamically while preserving instantaneous spring velocity.
+  - Aligned immediate `PressDown` liquid spring launch (locking `grab_offset` at `pressedLeft`) and dual-edge asymmetric cross-slot stretch (`folme(0.70, 0.40)` lead / `folme(0.75, 0.50)` trail when crossing slots) vs tight same-slot follow (`folme(1.0, 0.14)` + `<= 60px` velocity rubber trail).
+- ⚡ **Zero-Taffy-Relayout 3-Piece GPU Pill & VSync Frame Coalescing**:
+  - Rebuilt the glass sliding indicator across `NavigationBar`, collapsed `GlassNavigationRail`, and `TabRow (GlassSegmented)` as a static-size 3-piece GPU compositor capsule (`left cap` + `mid rect` + `right cap` driven strictly by `AnimatedValue` transforms, with CSS isolated-group flattening on Web for 0px gap / 0% double-alpha seam at every DPR & scale).
+  - Coalesced high-frequency `pointermove` drag updates to one VSync frame tick (`pending_cur_x`), eliminating Web drag stutter.
+- 🚀 **Web Wasm `IconPage` 60fps Scroll, Hover & Weight-Slider Optimization**:
+  - Replaced heavy per-cell `<MorphTrigger>` wrappers across the 580-icon grid with lightweight zero-`AnimatedValue` `<View>` cells using pure CSS `:hover` / `:active`, flattened recycled row memos, added `120ms` / `50`-unit Web throttling on `Variable Weight` slider drags (exact snap on `onChangeEnd`, live 60fps in detail dialog), and added opt-out `ScrollArea.emit_scroll` (`emitScroll={false}` on `ScrollSync`-only pages) to eliminate unnecessary Wasm→JS scroll event serialization.
+
+---
+
+<a id="zh-v013"></a>
+
+### 🇨🇳 简体中文
+
+**nsh-miuix v0.1.3** 聚焦液态胶囊物理手感对齐与 Web Wasm 端 60fps 交互性能优化。
+
+#### 🐛 修复与性能优化
+
+- 💧 **修复 `NavigationBar` 搜索图标伸缩掐断滑块动画 + 1:1 还原按下/跨格液态拉伸物理**：
+  - 修复右侧搜索按钮伸缩（`trail_driver`）触发 `on_layout` 误传 `force_snap = true` 导致滑块弹簧被当场掐死的 Bug；`GlassDragPill::update_slot_geometry` 在运行期胶囊宽度变化时保留弹簧瞬时速度动态追随目标坐标。
+  - 严格对齐上游 `GlassNavigationBar.kt` / `NavigationDragTarget.kt`：实现 `PressDown` 按下即刻发起液态拉伸飞跃（锚点锁定 `pressedLeft`），跨格瞬间切换双边异速拉伸（前缘 `folme(0.70, 0.40)` / 后缘 `folme(0.75, 0.50)`），同格移动保持紧致跟手（`folme(1.0, 0.14)` + 同向 `<= 60px` 橡胶尾）。
+- ⚡ **零 Taffy 重排三段式 GPU 合成胶囊 + VSync 拖拽帧合并**：
+  - 将 `NavigationBar`、收起态 `GlassNavigationRail` 与 `TabRow (GlassSegmented)` 统一升级为纯 `AnimatedValue` 驱动的固定尺寸三段式 GPU 合成胶囊（Web 端采用外层透明合成组 + 实心 RGB 内片与 `0.5px` 搭接，任意缩放/DPR 下零缝隙、零双倍透明黑线），拖拽与飞行全程 **0 次 Taffy Layout 重排**。
+  - 高频 `pointermove` 仅 O(1) 记录最新坐标并由 `FrameDriver` 按 VSync 帧消费，根治 Web 端灰色胶囊拖动卡顿。
+- 🚀 **根治 Web 端 `IconPage` 滚动、悬停与字重滑块卡顿**：
+  - 将 580 图标网格单元从重型 `<MorphTrigger>` 替换为零 `AnimatedValue`、零 `on_layout`、纯 CSS `:hover`/`:active` 的轻量 `<View>` 单元并扁平化虚拟行闭包；
+  - Web 端 `Variable Weight` 滑块拖动时网格按 `120ms` / `50` 桶节流（松手瞬间精确对齐，弹窗单图标保持 60fps 实时变化）；为 `ScrollArea` 新增 `emit_scroll`（纯 `ScrollSync` 主页设为 `false`）消除逐帧无意义跨桥事件序列化。
+
+---
+
 ## [v0.1.2] - 2026-12-11
 
 [English](#en-v012) · [简体中文](#zh-v012)

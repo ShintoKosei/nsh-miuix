@@ -1010,7 +1010,7 @@ pub fn GlassNavigationRail(
         }
     };
     // Unified dual-edge horizontal liquid drag-scrub for collapsed top-capsule state (`!expanded`).
-    let cap_drag = GlassDragPill::new();
+    let cap_drag = GlassDragPill::new(38.0);
     if let Some(pager) = use_context::<PagerProgressContext>() {
         // Direct `TabDeck` content swipe drives the top capsule in real time; tap/capsule-driven
         // tab switches keep `GlassDragPill`'s native dual-edge liquid spring uninterrupted.
@@ -1690,7 +1690,7 @@ pub fn GlassNavigationRail(
                                 .on_press_up(move |_: &_| {
                                     row_press.up();
                                     indicator_pressed.set(false);
-                                    cap_drag.on_touch_end_without_drag();
+                                    cap_drag.on_touch_end_without_drag(false);
                                 })
                                 .on_press(move |_: &_| {
                                     if cap_drag.dragging.get_untracked()
@@ -2046,7 +2046,7 @@ pub fn GlassNavigationRail(
                 });
 
                 let use_cap_drag = move || {
-                    !expanded_prop.get() && morph_sig.get() < 0.02 && cap_drag.pill_w.get() > 1.0
+                    !expanded_prop.get() && morph_sig.get() < 0.02 && cap_drag.visible.get()
                 };
 
                 // Single persistent floating frosted glass morph container (ZERO animated content blur!)
@@ -2077,11 +2077,12 @@ pub fn GlassNavigationRail(
                         if expanded_prop.get_untracked() || morph_sig.get_untracked() >= 0.02 {
                             return;
                         }
-                        if matches!(
-                            ev.phase,
-                            nsh_core::TouchPhase::End | nsh_core::TouchPhase::Cancel
-                        ) {
-                            cap_drag.on_touch_end_without_drag();
+                        match ev.phase {
+                            nsh_core::TouchPhase::End => cap_drag.on_touch_end_without_drag(false),
+                            nsh_core::TouchPhase::Cancel => {
+                                cap_drag.on_touch_end_without_drag(true);
+                            }
+                            _ => {}
                         }
                     })
                     .claim_touches(
@@ -2139,14 +2140,30 @@ pub fn GlassNavigationRail(
                     .on_responder_terminate(move |ev: &ResponderEvent| {
                         let _ = cap_drag.on_drag_end(ev.page.x.0, true);
                     })
-                    // ONE persistent active indicator pill gliding continuously across sidebar <-> capsule
+                    // Zero-Taffy-relayout 3-piece GPU pill for collapsed top capsule
+                    .child(
+                        cap_drag
+                            .render_gpu_pill(3.0, None, use_cap_drag, move || {
+                                if indicator_pressed.get()
+                                    || cap_drag.pressed.get()
+                                    || cap_drag.dragging.get()
+                                {
+                                    t.color(GLASS_NAV_INDICATOR_PRESSED)
+                                } else {
+                                    t.color(GLASS_NAV_INDICATOR_BACKGROUND)
+                                }
+                            })
+                            .opacity(move || ind_alpha.get()),
+                    )
+                    // Persistent morph/sidebar indicator (also serves as settled-only `test_id`
+                    // bounds anchor in collapsed mode with zero mid-flight layout mutations)
                     .child(
                         view()
                             .test_id("glass-rail-indicator")
                             .absolute()
                             .left(move || {
                                 px(if use_cap_drag() {
-                                    cap_drag.pill_x.get()
+                                    cap_drag.layout_x.get()
                                 } else {
                                     ind_x.get()
                                 })
@@ -2154,29 +2171,20 @@ pub fn GlassNavigationRail(
                             .top(move || px(if use_cap_drag() { 3.0 } else { ind_y.get() }))
                             .w(move || {
                                 px(if use_cap_drag() {
-                                    cap_drag.pill_w.get()
+                                    cap_drag.layout_w.get()
                                 } else {
                                     ind_w.get()
                                 })
                             })
                             .h(move || px(if use_cap_drag() { 38.0 } else { ind_h.get() }))
-                            .origin_center()
-                            .scale(move || {
-                                if use_cap_drag() {
-                                    cap_drag.pill_scale.get()
-                                } else {
-                                    1.0_f32
-                                }
-                            })
                             .rounded_full()
                             .pointer_events(PointerEvents::None)
                             .accessibility_elements_hidden(true)
                             .opacity(move || ind_alpha.get())
                             .bg(move || {
-                                if indicator_pressed.get()
-                                    || (use_cap_drag()
-                                        && (cap_drag.pressed.get() || cap_drag.dragging.get()))
-                                {
+                                if use_cap_drag() {
+                                    AdaptiveColor::TRANSPARENT
+                                } else if indicator_pressed.get() {
                                     t.color(GLASS_NAV_INDICATOR_PRESSED)
                                 } else {
                                     t.color(GLASS_NAV_INDICATOR_BACKGROUND)

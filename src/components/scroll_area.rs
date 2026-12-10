@@ -218,6 +218,11 @@ pub struct ScrollAreaProps {
     pub overscroll: Prop<bool>,
     /// Per-container override for `ScrollEndHaptic.kt` boundary feedback (`None` inherits `ThemeScope::enable_scroll_end_haptic`).
     pub scroll_end_haptic: Prop<Option<bool>>,
+    /// Emits `ScrollAreaEvent::Scroll` to JS listeners on offset change (`true` by default;
+    /// set `false` when using Rust-only `ScrollSync` with no JS `onScroll` callback to avoid
+    /// per-frame Wasm/JS bridge event serialization).
+    #[prop(default = true)]
+    pub emit_scroll: Prop<bool>,
     /// Scrollable children.
     pub children: Prop<Children>,
 }
@@ -468,6 +473,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
     let scaffold_ctx = use_context::<ScaffoldContentContext>();
     let haptic_ctx = use_context::<ScrollEndHapticContext>();
     let gesture_ctx = use_context::<GestureScrollContext>();
+    let emit_scroll = props.emit_scroll;
     let scroll_activity = use_context::<ScrollActivityContext>();
     let (horiz_lock, owns_horiz_lock) =
         if let Some(existing) = use_context::<HorizontalControlLock>() {
@@ -649,7 +655,9 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 sync.header_offset.set(clamped);
             }
         }
-        cx.emit(ScrollAreaEvent::Scroll(e.offset.x.0, oy));
+        if emit_scroll.get_untracked() {
+            cx.emit(ScrollAreaEvent::Scroll(e.offset.x.0, oy));
+        }
     };
 
     let handle_wheel = move |ev: &WheelEvent| {
@@ -961,7 +969,9 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 if e.size.width.0 > 1.0 {
                     viewport_w.replace(e.size.width.0);
                 }
-                cx.emit(ScrollAreaEvent::Scroll(e.offset.x.0, e.offset.y.0));
+                if emit_scroll.get_untracked() {
+                    cx.emit(ScrollAreaEvent::Scroll(e.offset.x.0, e.offset.y.0));
+                }
             })
             .child(
                 view()

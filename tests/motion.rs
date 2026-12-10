@@ -5059,27 +5059,44 @@ fn final_polish_collapsed_rail_single_driver_smooth_liquid_trajectory() {
         "Initial collapsed capsule indicator must have width: w0={w0}"
     );
 
-    // Record every 16.6ms MountItem::Frame of `glass-rail-indicator` during `Home -> Settings`.
+    // Record every 16.6ms GPU AnimationOp::Set trajectory of the 3-piece pill AND verify
+    // zero mid-flight MountItem::Frame layout mutations on `glass-rail-indicator`.
     let frames: Arc<Mutex<Vec<(f32, f32, f32)>>> = Arc::new(Mutex::new(Vec::new()));
+    let layout_frames: Arc<Mutex<usize>> = Arc::new(Mutex::new(0));
     let frames_cb = Arc::clone(&frames);
+    let layout_frames_cb = Arc::clone(&layout_frames);
     app.observe(move |_step, batch| {
+        let mut sets: Vec<f32> = Vec::new();
         for item in &batch.items {
-            if let MountItem::Frame { id, frame } = item
-                && *id == ind_id
-            {
-                let l = frame.origin.x.0;
-                let w = frame.size.width.0;
-                frames_cb.lock().unwrap().push((l, l + w, w));
+            match item {
+                MountItem::Frame { id, .. } if *id == ind_id => {
+                    *layout_frames_cb.lock().unwrap() += 1;
+                }
+                MountItem::Animation(AnimationOp::Set { value, .. }) => {
+                    sets.push(*value);
+                }
+                _ => {}
             }
+        }
+        // `publish_frame` sets 5 GPU channels per frame: [cap_left_tx, cap_right_tx, mid_tx, mid_sx, scale].
+        if sets.len() >= 5 {
+            let l = sets[0];
+            let r = sets[1] + 19.0; // cap_r = 38 / 2
+            frames_cb.lock().unwrap().push((l, r, (r - l).max(0.0)));
         }
     });
 
     app.press("label:Settings").unwrap();
 
     let samples = frames.lock().unwrap().clone();
+    let relayout_count = *layout_frames.lock().unwrap();
+    assert!(
+        relayout_count <= 2,
+        "Collapsed pill flight must use GPU transforms with zero mid-flight Taffy relayouts (got {relayout_count} layout frames)"
+    );
     assert!(
         samples.len() >= 10,
-        "Single GlassDragPill driver must emit >=10 smooth 60fps trajectory frames (got {})",
+        "Single GlassDragPill driver must emit >=10 smooth 60fps GPU trajectory frames (got {})",
         samples.len()
     );
     // Approximate t = 40ms (frame ~2), t = 100ms (frame ~6), t = 180ms (frame ~10), and final settle.

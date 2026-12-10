@@ -2554,7 +2554,7 @@ export function AboutSubpage(props: { state: GalleryState; covered?: () => boole
           }}
         >
           <MiuixText textType="body2" tone="muted">
-            {`v${appInfo().version ?? "0.1.2"}`}
+            {`v${appInfo().version ?? "0.1.3"}`}
           </MiuixText>
         </View>
       </View>

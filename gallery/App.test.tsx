@@ -156,7 +156,7 @@ describe("nsh-miuix official OS4 gallery", () => {
     // 9. Settings -> About subpage -> Background Effect sheet + Third Party Licenses subpage
     await app.press("text:About");
     await app.waitFor("text:Miuix for NSH");
-    await app.waitFor("text:v0.1.2");
+    await app.waitFor("text:v0.1.3");
     await app.waitFor("text:Documentation");
     await app.press("label:Background Effect");
     await app.waitFor("text:Effect Variant");
@@ -549,10 +549,10 @@ describe("nsh-miuix official OS4 gallery", () => {
     const app = await open("./App.tsx", { width: 1280, height: 800, platform: "windows" });
     await app.waitFor("id:glass-navigation-rail");
 
-    // 1. IconPage hover indication is active on icon cells
+    // 1. IconPage grid cells use lightweight zero-AnimatedValue CSS `:hover` views (no heavy MorphTrigger overlay)
     await app.press("id:glass-navigation-rail >> label:Icon");
     await app.waitFor("id:icon-cell-Add");
-    expect(app.shows("id:icon-cell-Add >> id:miuix-indication-hover")).toBe(true);
+    expect(app.shows("id:icon-cell-Add >> id:miuix-indication-hover")).toBe(false);
 
     // 2. Settings -> Theme Settings: Monet Key Color & Palette Style switching never crashes + Hover audit
     await app.press("id:glass-navigation-rail >> label:Settings");

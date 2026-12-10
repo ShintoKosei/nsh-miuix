@@ -245,7 +245,7 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
     let tab_count = signal(0_usize);
     let meta = stored(Vec::<TabSlotMeta>::new());
     let order_seq = stored(0_usize);
-    let drag_pill = GlassDragPill::new();
+    let drag_pill = GlassDragPill::new(34.0);
 
     let metrics = computed(move || {
         compute_adaptive_metrics(
@@ -464,31 +464,19 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
         .rounded(indicator_radius)
         .bg(move || t.color(TAB_SELECTED_BACKGROUND));
 
-    // OS4 `GlassSegmentedTabRow` dual-edge liquid pill indicator driven by shared `GlassDragPill`.
-    let glass_drag_indicator = view()
-        .test_id("tab-row-glass-indicator")
-        .absolute()
-        .top(px(3.0))
-        .bottom(px(3.0))
-        .left(move || px(drag_pill.layout_x.get()))
-        .w(move || px(drag_pill.pill_w.get()))
-        .origin_center()
-        .bind_translate_x(&drag_pill.pill_tx)
-        .bind_scale(&drag_pill.pill_scale_anim)
-        .pointer_events(PointerEvents::None)
-        .accessibility_elements_hidden(true)
-        .style_when(
-            move || mode.get() != TabRowVariant::GlassSegmented || drag_pill.pill_w.get() < 1.0,
-            |s| s.hidden(),
-        )
-        .rounded(move || t.length(RADIUS_FULL))
-        .bg(move || {
+    // OS4 `GlassSegmentedTabRow` zero-Taffy-relayout 3-piece GPU liquid pill indicator.
+    let glass_drag_indicator = drag_pill.render_gpu_pill(
+        3.0,
+        Some("tab-row-glass-indicator"),
+        move || mode.get() == TabRowVariant::GlassSegmented,
+        move || {
             if drag_pill.pressed.get() || drag_pill.dragging.get() {
                 t.color(GLASS_NAV_INDICATOR_PRESSED)
             } else {
                 t.color(GLASS_NAV_INDICATOR_BACKGROUND)
             }
-        });
+        },
+    );
 
     let is_adaptive = move || mode.get().is_adaptive_scrollable();
     let track_gap = move || match mode.get() {
@@ -600,11 +588,10 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
             if !mode.get_untracked().supports_drag_scrub() {
                 return;
             }
-            if matches!(
-                ev.phase,
-                nsh_core::TouchPhase::End | nsh_core::TouchPhase::Cancel
-            ) {
-                drag_pill.on_touch_end_without_drag();
+            match ev.phase {
+                nsh_core::TouchPhase::End => drag_pill.on_touch_end_without_drag(false),
+                nsh_core::TouchPhase::Cancel => drag_pill.on_touch_end_without_drag(true),
+                _ => {}
             }
         })
         .claim_touches(
@@ -926,7 +913,8 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                         press_ctrl.up();
                     }
                     if let Some(r) = row {
-                        r.drag_pill.on_touch_end_without_drag();
+                        r.drag_pill
+                            .on_touch_end_without_drag(ev.phase == nsh_core::TouchPhase::Cancel);
                     }
                 }
                 _ => {}
@@ -963,7 +951,7 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                             {
                                 return;
                             }
-                            r.drag_pill.on_touch_end_without_drag();
+                            r.drag_pill.on_touch_end_without_drag(false);
                             let next = value.get_untracked();
                             if next != r.value.get_untracked() {
                                 r.cx.emit(TabRowEvent::Change(next));

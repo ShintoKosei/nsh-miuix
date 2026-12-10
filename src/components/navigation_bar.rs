@@ -126,7 +126,7 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
     let trailing_action = props.trailing_action;
     let has_trailing = computed(move || trailing_action.get().is_some());
 
-    let drag_pill = GlassDragPill::new();
+    let drag_pill = GlassDragPill::new(48.0);
     let items_meta = stored(Vec::<NavItemMeta>::new());
     let pager_progress = use_context::<PagerProgressContext>();
     if let Some(pager) = pager_progress {
@@ -216,32 +216,19 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         inset: false,
     }];
 
-    // Single persistent concentric liquid capsule driven by shared `GlassDragPill` (Glass floating only).
-    // Uses GPU compositor `bind_translate_x` + `bind_scale` during flight/drag (zero Taffy relayout per frame!).
-    let sliding_pill = view()
-        .test_id("glass-nav-bar-indicator")
-        .absolute()
-        .top(px(3.0))
-        .bottom(px(3.0))
-        .left(move || px(drag_pill.layout_x.get()))
-        .w(move || px(drag_pill.pill_w.get()))
-        .origin_center()
-        .bind_translate_x(&drag_pill.pill_tx)
-        .bind_scale(&drag_pill.pill_scale_anim)
-        .pointer_events(PointerEvents::None)
-        .accessibility_elements_hidden(true)
-        .style_when(
-            move || !(floating.get() && glass.get()) || drag_pill.pill_w.get() < 1.0,
-            |s| s.hidden(),
-        )
-        .rounded(move || t.length(RADIUS_FULL))
-        .bg(move || {
+    // Zero-Taffy-relayout 3-piece GPU compositor liquid capsule (`GlassNavigationBar.kt`).
+    let sliding_pill = drag_pill.render_gpu_pill(
+        3.0,
+        Some("glass-nav-bar-indicator"),
+        move || floating.get() && glass.get(),
+        move || {
             if drag_pill.pressed.get() || drag_pill.dragging.get() {
                 t.color(GLASS_NAV_INDICATOR_PRESSED)
             } else {
                 t.color(GLASS_NAV_INDICATOR_BACKGROUND)
             }
-        });
+        },
+    );
 
     let rail_inset = move || {
         if floating.get() {
@@ -292,7 +279,7 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         if on {
             let w = bar_w_stored.get();
             if w > 20.0 {
-                untracked(|| sync_bar_slots(w, true));
+                untracked(|| sync_bar_slots(w, false));
             }
         }
     });
@@ -303,7 +290,9 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
             let w = b.size.width.0;
             if w > 20.0 && (bar_w_stored.get() - w).abs() > 0.25 {
                 bar_w_stored.replace(w);
-                sync_bar_slots(w, !drag_pill.dragging.get_untracked());
+                // Never force-snap on runtime width resize (`trail_driver` search icon contraction
+                // must retarget the active pill spring while preserving velocity!).
+                sync_bar_slots(w, false);
             }
         })
         .relative()
@@ -366,11 +355,10 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
             if !(floating.get_untracked() && glass.get_untracked()) {
                 return;
             }
-            if matches!(
-                ev.phase,
-                nsh_core::TouchPhase::End | nsh_core::TouchPhase::Cancel
-            ) {
-                drag_pill.on_touch_end_without_drag();
+            match ev.phase {
+                nsh_core::TouchPhase::End => drag_pill.on_touch_end_without_drag(false),
+                nsh_core::TouchPhase::Cancel => drag_pill.on_touch_end_without_drag(true),
+                _ => {}
             }
         })
         .claim_touches(
@@ -778,7 +766,7 @@ pub fn NavigationBarItem(
                     .on_press_up(move |_: &_| {
                         press_ctrl.up();
                         if let Some(c) = ctx {
-                            c.drag_pill.on_touch_end_without_drag();
+                            c.drag_pill.on_touch_end_without_drag(false);
                         }
                     })
                     .on_press(move |_: &_| {
