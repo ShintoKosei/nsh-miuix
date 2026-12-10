@@ -156,7 +156,7 @@ describe("nsh-miuix official OS4 gallery", () => {
     // 9. Settings -> About subpage -> Background Effect sheet + Third Party Licenses subpage
     await app.press("text:About");
     await app.waitFor("text:Miuix for NSH");
-    await app.waitFor("text:v0.1.0");
+    await app.waitFor("text:v0.1.1");
     await app.waitFor("text:Documentation");
     await app.press("label:Background Effect");
     await app.waitFor("text:Effect Variant");
@@ -782,5 +782,18 @@ describe("nsh-miuix official OS4 gallery", () => {
     await app.waitFor("text:Enable Gesture Scroll");
     expect(app.shows("id:glass-navigation-rail >> label:Home")).toBe(true);
     expect(app.shows("id:glass-navigation-rail >> label:Settings")).toBe(true);
+
+    // 5. Android system Back unwinds subpage -> Settings tab -> Home tab, then releases at Home
+    await app.back();
+    await app.waitFor("id:subpage-layer-0", { state: "gone" });
+    await app.back();
+    await app.waitFor("text:Basic Component");
+    let homeBackRejected = false;
+    try {
+      await app.back();
+    } catch {
+      homeBackRejected = true;
+    }
+    expect(homeBackRejected).toBe(true);
   }, 60_000);
 });

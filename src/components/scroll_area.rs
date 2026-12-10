@@ -384,8 +384,8 @@ fn overlay_bar(
     mode: Prop<ScrollbarMode>,
     axis: Axis,
     target: ElementRef,
-    top_inset: Prop<f32>,
-    bottom_inset: Prop<f32>,
+    top_inset: Memo<f32>,
+    bottom_inset: Memo<f32>,
 ) -> impl IntoElement {
     let hovered = signal(false);
     let dragging = signal(false);
@@ -598,6 +598,23 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
 
     let top_inset = props.top_inset;
     let bottom_inset = props.bottom_inset;
+    let eff_top_inset = computed(move || {
+        let base = top_inset.get().max(0.0);
+        if base > 0.0 {
+            base + safe_area().top.0
+        } else {
+            0.0
+        }
+    });
+    let eff_bottom_inset = computed(move || {
+        let base = bottom_inset.get().max(0.0);
+        let has_docked_bottom = scaffold_ctx.is_some_and(|c| c.docked_bottom_bar.get());
+        if !has_docked_bottom {
+            base + safe_area().bottom.0
+        } else {
+            base
+        }
+    });
     let enable_ptr = props.pull_to_refresh.get_untracked();
     let refreshing = props.refreshing;
 
@@ -886,9 +903,24 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                     .element_ref(&body_inset_ref)
                     .w_full()
                     .flex_col()
-                    .pl(move || px(start_inset()))
-                    .pt(move || px(top_inset.get().max(0.0)))
-                    .pb(move || px(bottom_inset.get().max(0.0)))
+                    .pl(move || {
+                        let s = start_inset();
+                        let ls = if header_sync.is_some() && s <= 0.5 {
+                            safe_area().left.0
+                        } else {
+                            0.0
+                        };
+                        px(s + ls)
+                    })
+                    .pr(move || {
+                        if header_sync.is_some() {
+                            safe_area().right
+                        } else {
+                            px(0.0)
+                        }
+                    })
+                    .pt(move || px(eff_top_inset.get()))
+                    .pb(move || px(eff_bottom_inset.get()))
                     .on_layout(move |bounds: &Bounds<Points>| {
                         let ch = bounds.size.height.0;
                         if ch > 1.0 {
@@ -1198,8 +1230,8 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 props.mode,
                 Axis::Vertical,
                 vertical_ref,
-                top_inset,
-                bottom_inset,
+                eff_top_inset,
+                eff_bottom_inset,
             ))
         })
         .when(drawn && orientation.horizontal(), |v| {
@@ -1208,8 +1240,8 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 props.mode,
                 Axis::Horizontal,
                 horizontal_ref,
-                top_inset,
-                bottom_inset,
+                eff_top_inset,
+                eff_bottom_inset,
             ))
         })
 }

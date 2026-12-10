@@ -381,18 +381,6 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
 
     let box_size = signal((320.0_f32, 280.0_f32));
 
-    let surface_shadow = {
-        let sh = t.color(GLASS_FLOAT_SHADOW);
-        vec![BoxShadow {
-            offset_x: px(0.0),
-            offset_y: px(2.0),
-            blur: px(16.0),
-            spread: px(0.0),
-            color: sh.light.into(),
-            inset: false,
-        }]
-    };
-
     let resolved_stroke = move || match edge_stroke_size.get() {
         Some(sz) => sz,
         None => {
@@ -727,7 +715,18 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
         })
         .style_when(
             move || show_shadow.get(),
-            move |s| s.shadow(surface_shadow.clone()),
+            move |s| {
+                let sh = t.color(GLASS_FLOAT_SHADOW);
+                let col = if t.is_dark() { sh.dark } else { sh.light };
+                s.shadow(vec![BoxShadow {
+                    offset_x: px(0.0),
+                    offset_y: px(2.0),
+                    blur: px(16.0),
+                    spread: px(0.0),
+                    color: col.into(),
+                    inset: false,
+                }])
+            },
         )
         .style_when(
             move || mode.get() == BlurMode::Foreground,
@@ -757,8 +756,8 @@ pub struct BgEffectSurfaceProps {
     pub children: Prop<Children>,
 }
 
-/// Exact `BgEffectConfig.kt` aurora preset data (`OS2_PAD_*` & `OS3_PAD_*`) with
-/// upstream `colorInterpPeriod * 500ms = 3.5s` OS3 palette cycle.
+/// Exact `BgEffectConfig.kt` aurora preset data (`OS2_PHONE/PAD_*` & `OS3_PHONE/PAD_*`) with
+/// upstream `colorInterpPeriod * 500ms` OS3 palette cycle.
 #[derive(Clone, Copy)]
 struct AuroraPreset {
     points: [(f32, f32); 4],
@@ -770,9 +769,34 @@ struct AuroraPreset {
     base_rgb: [f32; 3],
 }
 
-const OS3_LIGHT: AuroraPreset = AuroraPreset {
+const OS3_PHONE_LIGHT: AuroraPreset = AuroraPreset {
     points: [(0.80, 0.20), (0.80, 0.90), (0.20, 0.90), (0.20, 0.20)],
-    point_offset: 0.26,
+    point_offset: 0.20,
+    period_s: 2.5,
+    c1: [
+        [1.00, 0.90, 0.94, 0.95],
+        [1.00, 0.84, 0.89, 0.95],
+        [0.97, 0.73, 0.82, 0.95],
+        [0.64, 0.65, 0.98, 0.95],
+    ],
+    c2: [
+        [0.58, 0.74, 1.00, 0.95],
+        [1.00, 0.90, 0.93, 0.95],
+        [0.74, 0.76, 1.00, 0.95],
+        [0.97, 0.77, 0.84, 0.95],
+    ],
+    c3: [
+        [0.98, 0.86, 0.90, 0.95],
+        [0.60, 0.73, 0.98, 0.95],
+        [0.92, 0.93, 1.00, 0.95],
+        [0.56, 0.69, 1.00, 0.95],
+    ],
+    base_rgb: [0.95, 0.95, 0.98],
+};
+
+const OS3_PAD_LIGHT: AuroraPreset = AuroraPreset {
+    points: [(0.80, 0.20), (0.80, 0.90), (0.20, 0.90), (0.20, 0.20)],
+    point_offset: 0.20,
     period_s: 3.5,
     c1: [
         [0.99, 0.77, 0.86, 0.95],
@@ -795,29 +819,54 @@ const OS3_LIGHT: AuroraPreset = AuroraPreset {
     base_rgb: [0.95, 0.95, 0.98],
 };
 
-const OS3_DARK: AuroraPreset = AuroraPreset {
+const OS3_PHONE_DARK: AuroraPreset = AuroraPreset {
     points: [(0.80, 0.20), (0.80, 0.90), (0.20, 0.90), (0.20, 0.20)],
-    point_offset: 0.26,
-    period_s: 3.5,
+    point_offset: 0.40,
+    period_s: 4.0,
     c1: [
-        [0.66, 0.26, 0.62, 0.68],
-        [0.06, 0.25, 0.84, 0.75],
-        [0.00, 0.64, 0.96, 0.75],
-        [0.14, 0.18, 0.55, 0.75],
+        [0.20, 0.06, 0.88, 0.48],
+        [0.30, 0.14, 0.55, 0.58],
+        [0.00, 0.64, 0.96, 0.55],
+        [0.11, 0.16, 0.83, 0.48],
     ],
     c2: [
-        [0.07, 0.15, 0.79, 0.75],
-        [0.11, 0.16, 0.83, 0.75],
-        [0.06, 0.25, 0.84, 0.75],
-        [0.66, 0.26, 0.62, 0.75],
+        [0.07, 0.15, 0.79, 0.56],
+        [0.62, 0.21, 0.67, 0.56],
+        [0.06, 0.25, 0.84, 0.56],
+        [0.00, 0.20, 0.78, 0.56],
     ],
     c3: [
-        [0.58, 0.30, 0.74, 0.75],
-        [0.11, 0.16, 0.83, 0.75],
-        [0.66, 0.26, 0.62, 0.75],
-        [0.27, 0.18, 0.60, 0.80],
+        [0.58, 0.30, 0.74, 0.48],
+        [0.27, 0.18, 0.60, 0.56],
+        [0.66, 0.26, 0.62, 0.56],
+        [0.12, 0.16, 0.70, 0.64],
     ],
-    base_rgb: [0.05, 0.07, 0.17],
+    base_rgb: [0.02, 0.03, 0.08],
+};
+
+const OS3_PAD_DARK: AuroraPreset = AuroraPreset {
+    points: [(0.80, 0.20), (0.80, 0.90), (0.20, 0.90), (0.20, 0.20)],
+    point_offset: 0.20,
+    period_s: 3.5,
+    c1: [
+        [0.66, 0.26, 0.62, 0.48],
+        [0.06, 0.25, 0.84, 0.56],
+        [0.00, 0.64, 0.96, 0.55],
+        [0.14, 0.18, 0.55, 0.56],
+    ],
+    c2: [
+        [0.07, 0.15, 0.79, 0.56],
+        [0.11, 0.16, 0.83, 0.56],
+        [0.06, 0.25, 0.84, 0.56],
+        [0.66, 0.26, 0.62, 0.56],
+    ],
+    c3: [
+        [0.58, 0.30, 0.74, 0.56],
+        [0.11, 0.16, 0.83, 0.56],
+        [0.66, 0.26, 0.62, 0.56],
+        [0.27, 0.18, 0.60, 0.64],
+    ],
+    base_rgb: [0.02, 0.03, 0.08],
 };
 
 const OS2_LIGHT_C: [[f32; 4]; 4] = [
@@ -827,9 +876,19 @@ const OS2_LIGHT_C: [[f32; 4]; 4] = [
     [0.73, 0.70, 0.98, 0.88],
 ];
 
-const OS2_LIGHT: AuroraPreset = AuroraPreset {
+const OS2_PHONE_LIGHT: AuroraPreset = AuroraPreset {
+    points: [(0.67, 0.42), (0.69, 0.75), (0.14, 0.71), (0.14, 0.27)],
+    point_offset: 0.10,
+    period_s: 100.0,
+    c1: OS2_LIGHT_C,
+    c2: OS2_LIGHT_C,
+    c3: OS2_LIGHT_C,
+    base_rgb: [0.96, 0.95, 0.98],
+};
+
+const OS2_PAD_LIGHT: AuroraPreset = AuroraPreset {
     points: [(0.67, 0.37), (0.54, 0.66), (0.37, 0.71), (0.28, 0.26)],
-    point_offset: 0.16,
+    point_offset: 0.10,
     period_s: 100.0,
     c1: OS2_LIGHT_C,
     c2: OS2_LIGHT_C,
@@ -838,21 +897,49 @@ const OS2_LIGHT: AuroraPreset = AuroraPreset {
 };
 
 const OS2_DARK_C: [[f32; 4]; 4] = [
-    [0.00, 0.31, 0.58, 0.85],
-    [0.53, 0.29, 0.15, 0.85],
-    [0.46, 0.06, 0.27, 0.85],
-    [0.16, 0.12, 0.45, 0.85],
+    [0.00, 0.31, 0.58, 0.78],
+    [0.53, 0.29, 0.15, 0.78],
+    [0.46, 0.06, 0.27, 0.78],
+    [0.16, 0.12, 0.45, 0.78],
 ];
 
-const OS2_DARK: AuroraPreset = AuroraPreset {
-    points: [(0.55, 0.42), (0.56, 0.75), (0.40, 0.59), (0.43, 0.09)],
-    point_offset: 0.16,
+const OS2_PHONE_DARK: AuroraPreset = AuroraPreset {
+    points: [(0.63, 0.50), (0.69, 0.75), (0.17, 0.66), (0.14, 0.24)],
+    point_offset: 0.10,
     period_s: 100.0,
     c1: OS2_DARK_C,
     c2: OS2_DARK_C,
     c3: OS2_DARK_C,
-    base_rgb: [0.05, 0.08, 0.16],
+    base_rgb: [0.02, 0.03, 0.07],
 };
+
+const OS2_PAD_DARK: AuroraPreset = AuroraPreset {
+    points: [(0.55, 0.42), (0.56, 0.75), (0.40, 0.59), (0.43, 0.09)],
+    point_offset: 0.10,
+    period_s: 100.0,
+    c1: OS2_DARK_C,
+    c2: OS2_DARK_C,
+    c3: OS2_DARK_C,
+    base_rgb: [0.02, 0.03, 0.07],
+};
+
+#[inline]
+fn select_aurora_preset(
+    variant: BgEffectVariant,
+    is_dark: bool,
+    is_phone: bool,
+) -> &'static AuroraPreset {
+    match (variant, is_dark, is_phone) {
+        (BgEffectVariant::Os3, false, true) => &OS3_PHONE_LIGHT,
+        (BgEffectVariant::Os3, false, false) => &OS3_PAD_LIGHT,
+        (BgEffectVariant::Os3, true, true) => &OS3_PHONE_DARK,
+        (BgEffectVariant::Os3, true, false) => &OS3_PAD_DARK,
+        (BgEffectVariant::Os2, false, true) => &OS2_PHONE_LIGHT,
+        (BgEffectVariant::Os2, false, false) => &OS2_PAD_LIGHT,
+        (BgEffectVariant::Os2, true, true) => &OS2_PHONE_DARK,
+        (BgEffectVariant::Os2, true, false) => &OS2_PAD_DARK,
+    }
+}
 
 #[inline]
 fn rgba_f32(c: [f32; 4]) -> Rgba {
@@ -909,68 +996,71 @@ impl AuroraState {
 /// - Lively `1.45×` orbital drift + `3.5s` OS3 color-stage cycle (`spring(0.9, 35.0)`).
 #[component]
 pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoElement {
+    let t = theme();
     let variant = props.variant;
     let is_dynamic = props.dynamic;
     let page_active_ctx = use_context::<PageActiveContext>();
 
-    let size_sig = stored((640.0_f32, 360.0_f32));
+    let init_w = untracked(|| window().width.0.max(360.0));
+    let init_h = untracked(|| window().height.0.max(360.0));
+    let init_dark = untracked(|| t.is_dark());
+    let init_variant = variant.get_untracked();
+    let init_preset = select_aurora_preset(init_variant, init_dark, init_w < 600.0);
+
+    let size_sig = stored((init_w, init_h));
     let state = stored(AuroraState::new(is_dynamic.get_untracked()));
     let driver = FrameDriver::new();
 
-    let blob_pos: [Signal<(f32, f32)>; 4] = std::array::from_fn(|i| {
-        let p = OS3_LIGHT.points[i];
-        signal(p)
-    });
+    let blob_pos: [Signal<(f32, f32)>; 4] = std::array::from_fn(|i| signal(init_preset.points[i]));
     let blob_col: [Signal<AdaptiveColor>; 4] = std::array::from_fn(|i| {
         let init_stage = if is_dynamic.get_untracked() { 1.0 } else { 0.0 };
-        signal(AdaptiveColor::new(
-            rgba_f32(sample_blob_color(&OS3_LIGHT, init_stage, i)),
-            rgba_f32(sample_blob_color(&OS3_DARK, init_stage, i)),
-        ))
+        signal(AdaptiveColor::from(rgba_f32(sample_blob_color(
+            init_preset,
+            init_stage,
+            i,
+        ))))
     });
     let blob_diam = signal(680.0_f32);
 
-    let publish = move |v: BgEffectVariant, t_s: f32, stage_val: f32, dynamic_on: bool| {
-        let (light_p, dark_p) = match v {
-            BgEffectVariant::Os3 => (&OS3_LIGHT, &OS3_DARK),
-            BgEffectVariant::Os2 => (&OS2_LIGHT, &OS2_DARK),
+    let publish =
+        move |v: BgEffectVariant, t_s: f32, stage_val: f32, dynamic_on: bool, dark_now: bool| {
+            let (w, h) = size_sig.get();
+            let active_p = select_aurora_preset(v, dark_now, w < 600.0);
+            let diam = (w.max(h) * 1.18).clamp(300.0, 1480.0);
+            if (blob_diam.get_untracked() - diam).abs() > 1.0 {
+                blob_diam.set(diam);
+            }
+            let off = if dynamic_on {
+                active_p.point_offset
+            } else {
+                0.0
+            };
+            for i in 0..4 {
+                let (sx, sy) = active_p.points[i];
+                let phase = (i as f32) * 0.95;
+                let ax = sx + (t_s + sy * 1.6 + phase).sin() * off;
+                let ay = sy + (t_s * 0.85 + ax * 1.6 + phase).cos() * off;
+                blob_pos[i].set((ax, ay));
+                let col = sample_blob_color(active_p, stage_val, i);
+                blob_col[i].set(AdaptiveColor::from(rgba_f32(col)));
+            }
         };
-        let (w, h) = size_sig.get();
-        let diam = (w.max(h) * 1.18).clamp(300.0, 1480.0);
-        if (blob_diam.get_untracked() - diam).abs() > 1.0 {
-            blob_diam.set(diam);
-        }
-        let off = if dynamic_on {
-            light_p.point_offset
-        } else {
-            0.0
-        };
-        for i in 0..4 {
-            let (sx, sy) = light_p.points[i];
-            let phase = (i as f32) * 0.95;
-            let ax = sx + (t_s + sy * 1.6 + phase).sin() * off;
-            let ay = sy + (t_s * 0.85 + ax * 1.6 + phase).cos() * off;
-            blob_pos[i].set((ax, ay));
-            let lc = sample_blob_color(light_p, stage_val, i);
-            let dc = sample_blob_color(dark_p, stage_val, i);
-            blob_col[i].set(AdaptiveColor::new(rgba_f32(lc), rgba_f32(dc)));
-        }
-    };
 
     // Initial synchronous snapshot
     publish(
-        variant.get_untracked(),
+        init_variant,
         0.0,
         if is_dynamic.get_untracked() { 1.0 } else { 0.0 },
         is_dynamic.get_untracked(),
+        init_dark,
     );
 
     let cfg_memo = computed(move || {
         let active = page_active_ctx.map_or(true, |c| c.0.get());
-        (variant.get(), is_dynamic.get(), active)
+        (variant.get(), is_dynamic.get(), active, t.is_dark())
     });
     effect(move || {
-        let (v, dyn_on, active) = cfg_memo.get();
+        let (v, dyn_on, active, dark_now) = cfg_memo.get();
         untracked(|| {
             if !active {
                 driver.stop();
@@ -984,16 +1074,18 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
                     st.stage_target = 0.0;
                     st.stage.snap(0.0);
                 });
-                publish(v, 0.0, 0.0, false);
+                publish(v, 0.0, 0.0, false, dark_now);
                 return;
             }
-            state.with(|st| {
+            let (cur_t, cur_stage) = state.with(|st| {
                 if st.stage_target < 0.5 {
                     st.stage_target = 1.0;
                 }
                 st.stage
                     .set_target(st.stage_target, SpringSpec::compose(0.9, 35.0));
+                (st.time_s, st.stage.value)
             });
+            publish(v, cur_t, cur_stage, true, dark_now);
             driver.start(move |dt| {
                 if !page_active_ctx.map_or(true, |c| c.0.get_untracked())
                     || !is_dynamic.get_untracked()
@@ -1003,10 +1095,9 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
                 }
                 BG_EFFECT_FRAME_COUNT.fetch_add(1, Ordering::Relaxed);
                 let cur_v = variant.get_untracked();
-                let period = match cur_v {
-                    BgEffectVariant::Os3 => OS3_LIGHT.period_s,
-                    BgEffectVariant::Os2 => OS2_LIGHT.period_s,
-                };
+                let cur_dark = untracked(|| t.is_dark());
+                let period =
+                    select_aurora_preset(cur_v, cur_dark, size_sig.get().0 < 600.0).period_s;
                 let (t_s, stage_v) = state.with(|st| {
                     // Calibrated lively flow speed matching upstream `BgEffectModifier.kt` (~1.5-2.5s drift).
                     st.time_s += dt * 1.45;
@@ -1020,24 +1111,28 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
                     st.stage.step(dt);
                     (st.time_s, st.stage.value)
                 });
-                publish(cur_v, t_s, stage_v, true);
+                publish(cur_v, t_s, stage_v, true, cur_dark);
                 true
             });
         });
     });
 
     let base_bg = move || {
-        let (l, d) = match variant.get() {
-            BgEffectVariant::Os3 => (OS3_LIGHT.base_rgb, OS3_DARK.base_rgb),
-            BgEffectVariant::Os2 => (OS2_LIGHT.base_rgb, OS2_DARK.base_rgb),
-        };
-        AdaptiveColor::new(
-            rgba_f32([l[0], l[1], l[2], 1.0]),
-            rgba_f32([d[0], d[1], d[2], 1.0]),
-        )
+        let is_phone = window().width.0 < 600.0;
+        let active_p = select_aurora_preset(variant.get(), t.is_dark(), is_phone);
+        let b = active_p.base_rgb;
+        AdaptiveColor::from(rgba_f32([b[0], b[1], b[2], 1.0]))
     };
 
+    const BLOB_IDS: [&str; 4] = [
+        "bg-effect-blob-0",
+        "bg-effect-blob-1",
+        "bg-effect-blob-2",
+        "bg-effect-blob-3",
+    ];
+
     let mut aurora_stage = view()
+        .test_id("bg-effect-stage")
         .absolute()
         .top(px(-96.0))
         .bottom(px(-96.0))
@@ -1052,6 +1147,7 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
         let col_sig = blob_col[i];
         aurora_stage = aurora_stage.child(
             view()
+                .test_id(BLOB_IDS[i])
                 .absolute()
                 .w(move || px(blob_diam.get()))
                 .h(move || px(blob_diam.get()))
@@ -1078,6 +1174,7 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
     }
 
     view()
+        .test_id("bg-effect-root")
         .relative()
         .overflow_hidden()
         .bg(base_bg)
@@ -1093,9 +1190,53 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
                     t_s,
                     stage_v,
                     is_dynamic.get_untracked(),
+                    untracked(|| t.is_dark()),
                 );
             }
         })
         .child(aurora_stage)
         .child(props.children)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lum_rgb(rgb: [f32; 3]) -> f32 {
+        0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+    }
+
+    fn composited_lum(rgba: [f32; 4], base: [f32; 3]) -> f32 {
+        let a = rgba[3].clamp(0.0, 1.0);
+        let r = rgba[0] * a + base[0] * (1.0 - a);
+        let g = rgba[1] * a + base[1] * (1.0 - a);
+        let b = rgba[2] * a + base[2] * (1.0 - a);
+        lum_rgb([r, g, b])
+    }
+
+    #[test]
+    fn dark_aurora_presets_are_significantly_darker_than_light() {
+        for variant in [BgEffectVariant::Os2, BgEffectVariant::Os3] {
+            for is_phone in [true, false] {
+                let light = select_aurora_preset(variant, false, is_phone);
+                let dark = select_aurora_preset(variant, true, is_phone);
+                assert!(
+                    lum_rgb(dark.base_rgb) < 0.12 && lum_rgb(light.base_rgb) > 0.90,
+                    "variant={variant:?} phone={is_phone}: dark base must be deep dark"
+                );
+                for stage in [0.0_f32, 1.0, 2.0, 3.0] {
+                    for i in 0..4 {
+                        let lc = sample_blob_color(light, stage, i);
+                        let dc = sample_blob_color(dark, stage, i);
+                        let l_lum = composited_lum(lc, light.base_rgb);
+                        let d_lum = composited_lum(dc, dark.base_rgb);
+                        assert!(
+                            d_lum < l_lum - 0.35,
+                            "variant={variant:?} phone={is_phone} stage={stage} blob={i}: dark lum {d_lum:.3} must be much darker than light lum {l_lum:.3}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

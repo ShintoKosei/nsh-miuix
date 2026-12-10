@@ -244,7 +244,11 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                 responsive_dialog_max_width(pref, 12.0)
             })
             .style_when(is_large, move |s| {
-                s.max_h(move || px((pane_h() * 0.667).max(240.0)))
+                s.max_h(move || {
+                    let sa = safe_area();
+                    let avail = (pane_h() - sa.top.0 - sa.bottom.0).max(240.0);
+                    px((avail * 0.667).max(200.0))
+                })
             })
             .flex_col()
             .gap(move || t.length(DIALOG_GAP))
@@ -397,7 +401,10 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                     .items_center()
                     .justify_center()
                     .style_when(move || !is_large(), |s| s.justify_end())
-                    .p(px(12.0))
+                    .pt(move || px(12.0 + safe_area().top.0))
+                    .pb(move || px(12.0 + safe_area().bottom.0))
+                    .pl(move || px(12.0 + safe_area().left.0))
+                    .pr(move || px(12.0 + safe_area().right.0))
                     .child(
                         view()
                             .test_id("dialog-backdrop")

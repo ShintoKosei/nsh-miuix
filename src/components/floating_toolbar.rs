@@ -124,15 +124,16 @@ pub fn FloatingToolbar(props: FloatingToolbarProps, _cx: Scope<NoEvent>) -> impl
     });
 
     let top_clear = move || {
+        let sa_t = safe_area().top.0;
         let top_bar_h = content_ctx.map_or(0.0, |c| c.top_bar_height.get());
         let cap_h = content_ctx.map_or(0.0, |c| {
             if c.collapsed_capsule_start.get().is_some() {
-                48.0
+                48.0 + sa_t
             } else {
                 0.0
             }
         });
-        px(top_bar_h.max(cap_h) + 12.0)
+        px(top_bar_h.max(cap_h).max(sa_t) + 12.0)
     };
 
     let bottom_clear = move || {
@@ -140,7 +141,7 @@ pub fn FloatingToolbar(props: FloatingToolbarProps, _cx: Scope<NoEvent>) -> impl
         if bar_h > 4.0 {
             px(bar_h + 12.0)
         } else {
-            px(16.0)
+            px(16.0 + safe_area().bottom.0)
         }
     };
 
@@ -176,8 +177,15 @@ pub fn FloatingToolbar(props: FloatingToolbarProps, _cx: Scope<NoEvent>) -> impl
                     .absolute()
                     .top(top_clear)
                     .bottom(bottom_clear)
-                    .left(px(16.0))
-                    .right(px(16.0))
+                    .left(move || {
+                        let ls = if content_ctx.is_some_and(|c| c.overlay_start.get() > 0.5) {
+                            0.0
+                        } else {
+                            safe_area().left.0
+                        };
+                        px(16.0 + ls)
+                    })
+                    .right(move || px(16.0 + safe_area().right.0))
                     .flex_col()
                     .pointer_events(PointerEvents::BoxNone)
                     .justify_start()

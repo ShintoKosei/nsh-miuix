@@ -45,6 +45,8 @@ pub(crate) struct ScaffoldContentContext {
     pub top_bar_height: Signal<f32>,
     /// Owner token of the `TopAppBar` instance currently publishing `top_bar_height`.
     pub top_bar_owner: Stored<u64>,
+    /// True when a docked (non-floating) bottom navigation bar is mounted and already consumes `safe_area().bottom`.
+    pub docked_bottom_bar: Memo<bool>,
 }
 
 /// Live fractional page index published by [`crate::TabDeck`] while dragging or springing across
@@ -348,17 +350,20 @@ pub fn Scaffold(props: ScaffoldProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let bar_h = signal(0.0_f32);
     let fab_h = signal(0.0_f32);
     let bar_clearance = computed(move || if show_bar.get() { bar_h.get() } else { 0.0 });
-    // Exact `Scaffold.kt:265-273, 313-330`: live-measured clearance above bottom bar + FAB.
+    let docked_bottom_bar = computed(move || show_bar.get() && !floating_bottom.get());
+    // Exact `Scaffold.kt:265-273, 313-330`: live-measured clearance above bottom bar + FAB + safe area.
     let bottom_clearance = computed(move || {
         let b = bar_clearance.get();
+        let sa_b = safe_area().bottom.0;
+        let base_b = if b > 4.0 { b } else { sa_b };
         if fab_h.get() > 4.0 {
             if fab_pos.get() == FabPosition::EndOverlay {
-                b.max(fab_h.get() + 16.0)
+                base_b.max(fab_h.get() + 16.0 + sa_b)
             } else {
-                b + fab_h.get() + 12.0
+                base_b + fab_h.get() + 12.0
             }
         } else {
-            b
+            base_b
         }
     });
     let live_morph_active = computed(move || live_overlay_start.get().is_some());
@@ -379,6 +384,7 @@ pub fn Scaffold(props: ScaffoldProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         search_top,
         top_bar_height,
         top_bar_owner,
+        docked_bottom_bar,
     });
 
     let fab_ref = element_ref();
@@ -396,21 +402,29 @@ pub fn Scaffold(props: ScaffoldProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     });
 
     let fab_bottom = move || {
+        let sa_b = safe_area().bottom.0;
         if fab_pos.get() == FabPosition::EndOverlay {
-            return px(16.0);
+            return px(16.0 + sa_b);
         }
         if show_bar.get() && bar_h.get() > 4.0 {
             px(bar_h.get() + 12.0)
         } else {
-            px(16.0)
+            px(16.0 + sa_b)
         }
     };
 
     let fab_layer = view()
         .element_ref(&fab_ref)
         .absolute()
-        .left(px(12.0))
-        .right(px(12.0))
+        .left(move || {
+            let ls = if overlay_start.get() <= 0.5 {
+                safe_area().left.0
+            } else {
+                0.0
+            };
+            px(12.0 + ls)
+        })
+        .right(move || px(12.0 + safe_area().right.0))
         .bottom(fab_bottom)
         .flex_row()
         .justify_end()
@@ -532,7 +546,7 @@ pub fn Scaffold(props: ScaffoldProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         move || {
             view()
                 .absolute()
-                .top(px(4.0))
+                .top(move || px(4.0 + safe_area().top.0))
                 .left(px(0.0))
                 .right(px(0.0))
                 .items_center()

@@ -1,4 +1,4 @@
-import { computed, Image, openUrl, signal, Text, View } from "nsh";
+import { appInfo, computed, Image, openUrl, signal, Text, View } from "nsh";
 import {
   AnimatedCheckmark,
   ArrowPreference,
@@ -2485,7 +2485,7 @@ export function AboutSubpage(props: { state: GalleryState; covered?: () => boole
             <View class="pt-[12px] pb-[5px]">
               <MiuixText textType="title1" weight="bold">Miuix for NSH</MiuixText>
             </View>
-            <MiuixText textType="body2" tone="muted">v0.1.0</MiuixText>
+            <MiuixText textType="body2" tone="muted">{`v${appInfo().version ?? "0.1.1"}`}</MiuixText>
           </View>
         </View>
 

@@ -2,6 +2,58 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.1.1] - 2026-12-10
+
+[English](#en-v011) · [简体中文](#zh-v011)
+
+---
+
+<a id="en-v011"></a>
+
+### 🌍 English
+
+**nsh-miuix v0.1.1** is a focused mobile & dark-mode quality release fixing three real-device issues discovered on Android/iOS and scoped dark themes.
+
+#### 🐛 Bug Fixes & Improvements
+
+- 🌌 **OS2 / OS3 Dark Dynamic Aurora (`BgEffectSurface`) & Unified `Theme::is_dark()`**:
+  - Added reactive `Theme::is_dark(&self)` in `src/theme/resolve.rs` so `<ThemeScope appearance="dark">` / `"light"` overrides consistently take precedence over host OS `dark()`.
+  - Rebuilt `BgEffectSurface` presets to match upstream `BgEffectConfig.kt` across Phone (`< 600pt`) and Pad layouts for both OS2 and OS3 dark/light palettes, fixing dark-mode fallback to light colors, hardcoded `light_p.points` coordinates, and live static refresh when toggling Light/Dark/Follow System.
+  - Updated `BlurSurface` shadow color selection and replaced all remaining bare `dark()` call sites (`FloatingActionButton`, `SearchBar`, `GlassSearchOverlay`, `TextField`, `Classes`) with `t.is_dark()`.
+- 📱 **Edge-to-Edge `safe_area()` Clearance for Notches, Punch-Holes & Gesture Bars**:
+  - Integrated `nsh_core::prelude::safe_area()` across `TopAppBar`, `ScrollArea`, `NavigationBar` (docked & floating), `NavigationRail`, `GlassNavigationRail`, `Scaffold` (`FAB`, top capsule, bottom clearance), `FloatingToolbar`, `Snackbar`/`Toaster`, `BottomSheet`, `Dialog`, `GlassPopup`, `GlassSearchOverlay`, and Gallery's `FpsMonitorOverlay`.
+  - Backgrounds and progressive/frosted blur remain immersive edge-to-edge while interactive controls, titles, scroll start/end padding, and overlays stay inside the physical safe area (zero visual change on desktop/Web where `safe_area()` is `0`).
+- ↩️ **Android System Back & Android 14+ Predictive Back Gesture**:
+  - Added `close_on_back` (`true` default) and `enable_predictive_back` (`true` default) to `NavStack`, dynamically registering `on_back_press` and `on_back_progress` only while open and not closing — supporting live Miuix/AOSP/Expansion parallax + corner-clip preview, cancel rebound, and strict LIFO unwinding across nested stacks.
+  - Registered dynamic `on_back_press` in `GlassSearchOverlay` and expanded `SearchBar` so system back dismisses active search before popping pages.
+  - Wired `enablePredictiveBack` across all Gallery `<NavStack>` layers and added `BackHandler` in `gallery/App.tsx` so non-home top-level tabs return to Home first, while Home registers zero listeners so the platform exits cleanly.
+- 🏷️ **Dynamic Gallery Version Display**: `SettingsPage` and `AboutSubpage` now read the app version dynamically via `appInfo().version`.
+
+---
+
+<a id="zh-v011"></a>
+
+### 🇨🇳 简体中文
+
+**nsh-miuix v0.1.1** 聚焦移动端实机体验与深色主题一致性，一次性修复三大核心问题。
+
+#### 🐛 修复与改进
+
+- 🌌 **OS2 / OS3 深色动态流光背景修复与全库 `Theme::is_dark()` 统一**：
+  - 在 `Theme`（`src/theme/resolve.rs`）新增响应式 `pub fn is_dark(&self) -> bool`，使 `<ThemeScope appearance="dark" | "light">` 覆写始终优先于宿主系统 `dark()`。
+  - 完整对齐上游 `BgEffectConfig.kt` 的 OS2 / OS3 亮暗双态与手机/平板（`< 600pt` / `>= 600pt`）响应式预设，修复深色模式下颜色回退亮色、光斑锚点写死为 `light_p.points` 以及静态模式切换主题不即时刷新的问题。
+  - 修复 `BlurSurface` 暗色投影选择，并将 `FloatingActionButton`、`SearchBar`、`GlassSearchOverlay`、`TextField`、`Classes` 中全部裸调 `dark()` 统一替换为 `t.is_dark()`。
+- 📱 **全组件接入 `safe_area()`（沉浸式背景延伸 + 挖孔/手势条避让）**：
+  - 为 `TopAppBar`、`ScrollArea`、`NavigationBar`（停靠与悬浮）、`NavigationRail`、`GlassNavigationRail`、`Scaffold`（`FAB`、顶部胶囊、底部避让）、`FloatingToolbar`、`Snackbar`/`Toaster`、`BottomSheet`、`Dialog`、`GlassPopup`、`GlassSearchOverlay` 以及 Gallery `FpsMonitorOverlay` 完整接入 `safe_area()`。
+  - 背景与渐进/毛玻璃模糊继续铺满物理屏幕边缘，仅将可交互行、标题、叠加顶栏滚动首屏内边距与浮层夹紧边界推入安全区（桌面与 Web 上 `safe_area()` 为 `0`，零视觉变化）。
+- ↩️ **Android 系统返回手势与 Android 14+ Predictive Back 跟手视差**：
+  - 为 `NavStack` 新增默认开启的 `close_on_back` 与 `enable_predictive_back`，在动态挂载子作用域内注册 `on_back_press` 与 `on_back_progress`，支持 Miuix / AOSP / Expansion 实时跟手视差、圆角裁剪与取消回弹，多层嵌套严格按 LIFO 逐级退栈。
+  - 为 `GlassSearchOverlay` 与展开态 `SearchBar` 接入动态 `on_back_press`，侧滑返回优先收起搜索框。
+  - Gallery 全部 `<NavStack>` 同步绑定 `enablePredictiveBack`，并通过 `BackHandler` 实现非首页一级 Tab 按返回先回首页、在首页无监听交由系统正常退出。
+- 🏷️ **动态版本号展示**：`SettingsPage` 与 `AboutSubpage` 改为通过 `appInfo().version` 动态读取当前应用版本。
+
+---
+
 ## [v0.1.0] - 2026-12-10
 
 [English](#en-v010) · [简体中文](#zh-v010)

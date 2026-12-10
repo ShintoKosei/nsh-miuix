@@ -6,6 +6,7 @@ import {
   signal,
   View,
 } from "nsh";
+import { BackHandler } from "nsh/mobile";
 import {
   Badge,
   FloatingActionButton,
@@ -118,6 +119,7 @@ function SubpageStackLayer(props: {
       enableDim={state.enableDim()}
       blockInputDuringTransition={state.blockInputDuringTransition()}
       enableSwipeBack={state.enableSwipeBack()}
+      enablePredictiveBack={state.enablePredictiveBack()}
       base={
         <View
           class="w-full h-full flex-1 min-h-0 flex-col"
@@ -175,6 +177,21 @@ function toNativeToolbarPosition(pos: FloatingToolbarPosition): NativeToolbarPos
 
 export default function App() {
   const state = createGalleryState();
+
+  // Android system back on non-"home" top-level tabs returns to "home" first;
+  // when already on "home" with no subpage open, register zero listeners so the app exits cleanly.
+  effect(() => {
+    if (state.currentSubpage() !== null || state.activeTab() === "home") {
+      return;
+    }
+    return BackHandler.on("press", () => {
+      if (state.currentSubpage() !== null || state.activeTab() === "home") {
+        return false;
+      }
+      state.selectTab("home");
+      return true;
+    });
+  });
 
   const renderBadge = (dest: NavDest) => {
     if (!state.showNavigationBadge()) return undefined;

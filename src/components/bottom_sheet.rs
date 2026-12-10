@@ -172,7 +172,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                 }
             })
             .pt(px(10.0))
-            .pb(move || t.length(BOTTOM_SHEET_PADDING))
+            .pb(move || px(f32::from(t.length(BOTTOM_SHEET_PADDING)) + safe_area().bottom.0))
             .overflow_hidden()
             .rounded_t(move || t.length(BOTTOM_SHEET_RADIUS))
             .bg(move || {
@@ -290,7 +290,11 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                         scroll()
                             .element_ref(&sheet_scroll_ref)
                             .w_full()
-                            .max_h(move || px((window().height.0 * 0.78 - 96.0).max(180.0)))
+                            .max_h(move || {
+                                let sa = safe_area();
+                                let avail = (window().height.0 - sa.top.0 - sa.bottom.0).max(240.0);
+                                px((avail * 0.78 - 96.0).max(180.0))
+                            })
                             .scrollbar(false)
                             .smooth_wheel(true)
                             .child(view().w_full().flex_col().gap(px(12.0)).child(children)),

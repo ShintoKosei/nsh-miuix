@@ -138,14 +138,17 @@ impl PopupAnimState {
     }
 }
 
-/// Computes settled popup `(x, y)` clamped inside the viewport with `SAFE_MARGIN` and automatic flip.
+/// Computes settled popup `(x, y)` clamped inside the viewport + `safe` insets (`top, right,
+/// bottom, left`) with `SAFE_MARGIN` and automatic flip.
 /// When `overlap_anchor` is `true` (`PopupMotionMode::Transform`), the popup starts flush with the
 /// anchor's corner (`below_y = ay`, `above_y = ay + ah - h`) so a circular icon button morphs with
 /// zero gap directly into the expanded menu panel.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn compute_popup_rect(
     anchor: (f32, f32, f32, f32),
     size: (f32, f32),
     viewport: (f32, f32),
+    safe: (f32, f32, f32, f32),
     placement: Placement,
     align: Align,
     offset: f32,
@@ -154,8 +157,13 @@ pub(crate) fn compute_popup_rect(
 ) -> (f32, f32) {
     let (ax, ay, aw, ah) = anchor;
     let (w, h) = size;
-    let vw = viewport.0.max(w + SAFE_MARGIN * 2.0);
-    let vh = viewport.1.max(h + SAFE_MARGIN * 2.0);
+    let (sa_top, sa_right, sa_bottom, sa_left) = safe;
+    let min_x = SAFE_MARGIN + sa_left;
+    let min_y = SAFE_MARGIN + sa_top;
+    let right_pad = SAFE_MARGIN + sa_right;
+    let bottom_pad = SAFE_MARGIN + sa_bottom;
+    let vw = viewport.0.max(w + min_x + right_pad);
+    let vh = viewport.1.max(h + min_y + bottom_pad);
 
     match placement {
         Placement::Bottom | Placement::Top => {
@@ -167,11 +175,11 @@ pub(crate) fn compute_popup_rect(
                 let (below_y, above_y, space_below, space_above) = if overlap_anchor {
                     let by = ay;
                     let ay_up = ay + ah - h;
-                    (by, ay_up, vh - SAFE_MARGIN - by, (ay + ah) - SAFE_MARGIN)
+                    (by, ay_up, vh - bottom_pad - by, (ay + ah) - min_y)
                 } else {
                     let by = ay + ah + offset;
                     let ay_up = ay - offset - h;
-                    (by, ay_up, vh - SAFE_MARGIN - by, ay - offset - SAFE_MARGIN)
+                    (by, ay_up, vh - bottom_pad - by, ay - offset - min_y)
                 };
                 if placement == Placement::Bottom {
                     if space_below >= h || space_below >= space_above {
@@ -191,15 +199,15 @@ pub(crate) fn compute_popup_rect(
                 Align::End => ax + aw - w,
             };
             (
-                raw_x.clamp(SAFE_MARGIN, (vw - SAFE_MARGIN - w).max(SAFE_MARGIN)),
-                raw_y.clamp(SAFE_MARGIN, (vh - SAFE_MARGIN - h).max(SAFE_MARGIN)),
+                raw_x.clamp(min_x, (vw - right_pad - w).max(min_x)),
+                raw_y.clamp(min_y, (vh - bottom_pad - h).max(min_y)),
             )
         }
         Placement::Left | Placement::Right => {
             let right_x = ax + aw + offset;
             let left_x = ax - offset - w;
-            let space_right = vw - SAFE_MARGIN - right_x;
-            let space_left = ax - offset - SAFE_MARGIN;
+            let space_right = vw - right_pad - right_x;
+            let space_left = ax - offset - min_x;
             let raw_x = if placement == Placement::Right {
                 if space_right >= w || space_right >= space_left {
                     right_x
@@ -217,8 +225,8 @@ pub(crate) fn compute_popup_rect(
                 Align::End => ay + ah - h,
             };
             (
-                raw_x.clamp(SAFE_MARGIN, (vw - SAFE_MARGIN - w).max(SAFE_MARGIN)),
-                raw_y.clamp(SAFE_MARGIN, (vh - SAFE_MARGIN - h).max(SAFE_MARGIN)),
+                raw_x.clamp(min_x, (vw - right_pad - w).max(min_x)),
+                raw_y.clamp(min_y, (vh - bottom_pad - h).max(min_y)),
             )
         }
     }
@@ -589,10 +597,12 @@ impl GlassPopupController {
         let Some(align) = self.align.try_with(|v| *v) else {
             return;
         };
+        let sa = untracked(safe_area);
         let pos = compute_popup_rect(
             anchor,
             size,
             (vw, vh),
+            (sa.top.0, sa.right.0, sa.bottom.0, sa.left.0),
             placement,
             align,
             self.offset,
@@ -820,6 +830,11 @@ impl GlassPopupController {
         let win = window();
         let vw = win.width.0.max(360.0);
         let vh = win.height.0.max(360.0);
+        let sa = untracked(safe_area);
+        let min_x = SAFE_MARGIN + sa.left.0;
+        let min_y = SAFE_MARGIN + sa.top.0;
+        let right_pad = SAFE_MARGIN + sa.right.0;
+        let bottom_pad = SAFE_MARGIN + sa.bottom.0;
         let closing = self.closing.try_get().unwrap_or(false);
         let end_r = if os4 { 24.0_f32 } else { 16.0_f32 };
 
@@ -904,25 +919,23 @@ impl GlassPopupController {
                     let align_left = anchor_cx <= vw * 0.5;
                     let start_cx = if align_left {
                         (end_x + start_w * 0.5).clamp(
-                            SAFE_MARGIN + start_w * 0.5,
-                            vw - SAFE_MARGIN - start_w * 0.5,
+                            min_x + start_w * 0.5,
+                            (vw - right_pad - start_w * 0.5).max(min_x + start_w * 0.5),
                         )
                     } else {
                         (end_x + end_w - start_w * 0.5).clamp(
-                            SAFE_MARGIN + start_w * 0.5,
-                            vw - SAFE_MARGIN - start_w * 0.5,
+                            min_x + start_w * 0.5,
+                            (vw - right_pad - start_w * 0.5).max(min_x + start_w * 0.5),
                         )
                     };
                     let start_cy = anchor_cy.clamp(
-                        SAFE_MARGIN + start_h * 0.5,
-                        vh - SAFE_MARGIN - start_h * 0.5,
+                        min_y + start_h * 0.5,
+                        (vh - bottom_pad - start_h * 0.5).max(min_y + start_h * 0.5),
                     );
                     let cx = lerp(start_cx, end_cx, pp);
                     let cy = lerp(start_cy, end_cy, pp);
-                    let x =
-                        (cx - w * 0.5).clamp(SAFE_MARGIN, (vw - SAFE_MARGIN - w).max(SAFE_MARGIN));
-                    let y =
-                        (cy - h * 0.5).clamp(SAFE_MARGIN, (vh - SAFE_MARGIN - h).max(SAFE_MARGIN));
+                    let x = (cx - w * 0.5).clamp(min_x, (vw - right_pad - w).max(min_x));
+                    let y = (cy - h * 0.5).clamp(min_y, (vh - bottom_pad - h).max(min_y));
 
                     let c_scale = (w / end_w.max(1.0)).clamp(0.40, 1.25);
                     let fade = a.fade_t.value.clamp(0.0, 1.0);

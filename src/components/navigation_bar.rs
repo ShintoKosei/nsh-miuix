@@ -446,17 +446,40 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         .child(
             view()
                 .w_full()
-                // Exact `AppContent.kt:818-819` & `GlassNavigationBar.kt:339`: compact 16dp on narrow (<480), 24dp wide, 20dp bottom margin.
-                .px(move || {
-                    if !floating.get() {
-                        px(0.0)
+                // Exact `AppContent.kt:818-819` & `GlassNavigationBar.kt:339`: compact 16dp on narrow (<480), 24dp wide, 20dp bottom margin + safe_area().
+                .pl(move || {
+                    let base = if !floating.get() {
+                        0.0
                     } else if window().width.0 < 480.0 {
-                        px(16.0)
+                        16.0
                     } else {
-                        px(24.0)
+                        24.0
+                    };
+                    let ls = if rail_inset() <= 0.5 {
+                        safe_area().left.0
+                    } else {
+                        0.0
+                    };
+                    px(base + ls)
+                })
+                .pr(move || {
+                    let base = if !floating.get() {
+                        0.0
+                    } else if window().width.0 < 480.0 {
+                        16.0
+                    } else {
+                        24.0
+                    };
+                    px(base + safe_area().right.0)
+                })
+                .pb(move || {
+                    let sa_b = safe_area().bottom.0;
+                    if floating.get() {
+                        px(20.0 + sa_b)
+                    } else {
+                        px(sa_b)
                     }
                 })
-                .pb(move || if floating.get() { px(20.0) } else { px(0.0) })
                 .pt(move || if floating.get() { px(4.0) } else { px(0.0) })
                 .flex_row()
                 .items_center()

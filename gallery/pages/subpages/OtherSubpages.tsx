@@ -266,6 +266,7 @@ function NavTestLayer(props: {
         enableDim={state.enableDim()}
         blockInputDuringTransition={state.blockInputDuringTransition()}
         enableSwipeBack={state.enableSwipeBack()}
+        enablePredictiveBack={state.enablePredictiveBack()}
         base={pageBody}
         onSwipeBack={() => {
           stack.update((s) => {
@@ -418,6 +419,7 @@ function NestedInnerLayer(props: {
         enableDim={state.enableDim()}
         blockInputDuringTransition={state.blockInputDuringTransition()}
         enableSwipeBack={state.enableSwipeBack()}
+        enablePredictiveBack={state.enablePredictiveBack()}
         base={levelBody}
         onSwipeBack={() => stack.update((s) => s.slice(0, index + 1))}
         onExitComplete={() => {

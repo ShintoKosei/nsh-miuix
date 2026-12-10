@@ -262,7 +262,9 @@ pub fn Snackbar(props: SnackbarProps, cx: Scope<SnackbarEvent>) -> impl IntoElem
         let pane_w = move || {
             content_ctx.map_or_else(|| window().width.0.max(240.0), |c| c.width.get().max(240.0))
         };
-        let bottom_pad = move || 12.0 + content_ctx.map_or(0.0, |c| c.bottom_clearance.get());
+        let bottom_pad = move || {
+            12.0 + content_ctx.map_or_else(|| safe_area().bottom.0, |c| c.bottom_clearance.get())
+        };
         let swipe_x = animated_value(0.0);
         let toast_w = stored(360.0_f32);
 
@@ -364,9 +366,17 @@ pub fn Snackbar(props: SnackbarProps, cx: Scope<SnackbarEvent>) -> impl IntoElem
             .items_center()
             .style_with(move |s| match position.get() {
                 SnackbarPosition::Bottom => s.justify_end().pb(px(bottom_pad())),
-                SnackbarPosition::Top => s.justify_start().pt(px(12.0)),
+                SnackbarPosition::Top => s.justify_start().pt(px(12.0 + safe_area().top.0)),
             })
-            .px(px(12.0))
+            .pl(move || {
+                let ls = if pane_left() <= 0.5 {
+                    safe_area().left.0
+                } else {
+                    0.0
+                };
+                px(12.0 + ls)
+            })
+            .pr(move || px(12.0 + safe_area().right.0))
             .child(pill)
     })
 }
@@ -496,7 +506,9 @@ pub fn Toaster(props: ToasterProps, cx: Scope<ToasterEvent>) -> impl IntoElement
     let pane_w = move || {
         content_ctx.map_or_else(|| window().width.0.max(240.0), |c| c.width.get().max(240.0))
     };
-    let bottom_pad = move || 4.0 + content_ctx.map_or(0.0, |c| c.bottom_clearance.get());
+    let bottom_pad = move || {
+        4.0 + content_ctx.map_or_else(|| safe_area().bottom.0, |c| c.bottom_clearance.get())
+    };
 
     // Keep the overlay + `stack_ref` permanently mounted with `BoxNone` so the VERY FIRST toast
     // triggers both its own `0 -> 1` spring entrance AND `stack_ref.animate_layout` cleanly!
@@ -510,9 +522,17 @@ pub fn Toaster(props: ToasterProps, cx: Scope<ToasterEvent>) -> impl IntoElement
         .items_stretch()
         .style_with(move |s| match position.get() {
             SnackbarPosition::Bottom => s.justify_end().pb(px(bottom_pad())),
-            SnackbarPosition::Top => s.justify_start().pt(px(12.0)),
+            SnackbarPosition::Top => s.justify_start().pt(px(12.0 + safe_area().top.0)),
         })
-        .px(px(12.0))
+        .pl(move || {
+            let ls = if pane_left() <= 0.5 {
+                safe_area().left.0
+            } else {
+                0.0
+            };
+            px(12.0 + ls)
+        })
+        .pr(move || px(12.0 + safe_area().right.0))
         .child(
             view()
                 .element_ref(&stack_ref)

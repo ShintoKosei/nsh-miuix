@@ -13,7 +13,7 @@ use nsh_core::{
 };
 
 use crate::{
-    components::collapsible::collapsible,
+    components::{collapsible::collapsible, nav_transition::claim_back_handler_scope},
     foundation::{
         icon::{IconName, icon_view, provide_text_color},
         motion::{MotionTokens, Presence},
@@ -167,7 +167,7 @@ pub fn SearchBar(props: SearchBarProps, cx: Scope<SearchBarEvent>) -> impl IntoE
         .text_color(move || t.color(SEARCH_BAR_FOREGROUND))
         .placeholder_color(move || {
             let c = t.color(SEARCH_BAR_PLACEHOLDER);
-            if dark() { c.dark } else { c.light }
+            if t.is_dark() { c.dark } else { c.light }
         })
         .placeholder(move || placeholder.get().to_string())
         .value(move || current_value().to_string())
@@ -348,6 +348,20 @@ pub fn SearchBar(props: SearchBarProps, cx: Scope<SearchBarEvent>) -> impl IntoE
                 .child(cancel_wrap),
         )
         .child(results)
+        .child(when(
+            move || is_expanded.get(),
+            move || {
+                let _token = claim_back_handler_scope();
+                on_back_press(move || {
+                    if !is_expanded.get_untracked() {
+                        return false;
+                    }
+                    set_expanded(false);
+                    true
+                });
+                Children::default()
+            },
+        ))
 }
 
 /// The props of [`GlassSearchOverlay`].
@@ -453,7 +467,7 @@ pub fn GlassSearchOverlay(
                         .inset_0()
                         .bg(move || {
                             let has_q = show_results.get();
-                            if dark() {
+                            if t.is_dark() {
                                 if has_q {
                                     AdaptiveColor::from(rgba(0x0a0a0ce0))
                                 } else {
@@ -479,9 +493,17 @@ pub fn GlassSearchOverlay(
                     view()
                         .relative()
                         .w_full()
-                        .pt(move || px(top_clear() + 6.0))
+                        .pt(move || px(top_clear() + safe_area().top.0 + 6.0))
                         .pb(px(8.0))
-                        .px(px(12.0))
+                        .pl(move || {
+                            let ls = if start_inset() <= 0.5 {
+                                safe_area().left.0
+                            } else {
+                                0.0
+                            };
+                            px(12.0 + ls)
+                        })
+                        .pr(move || px(12.0 + safe_area().right.0))
                         .flex_row()
                         .items_center()
                         .gap(px(10.0))
@@ -528,7 +550,7 @@ pub fn GlassSearchOverlay(
                                         .font_weight(FontWeight::NORMAL)
                                         .placeholder_color(move || {
                                             let c = t.color(SEARCH_BAR_PLACEHOLDER);
-                                            if dark() { c.dark } else { c.light }
+                                            if t.is_dark() { c.dark } else { c.light }
                                         })
                                         .value(move || value.get().to_string())
                                         .placeholder(move || placeholder.get().to_string())
@@ -615,9 +637,25 @@ pub fn GlassSearchOverlay(
                             .flex_1()
                             .min_h(px(0.0))
                             .w_full()
+                            .pb(move || safe_area().bottom)
                             .flex_col()
                             .bind_opacity(&presence.progress)
                             .child(props.children)
+                    },
+                ))
+                // Android system back dismisses active search overlay before underlying pages.
+                .child(when(
+                    move || open.get() && !presence.closing.get(),
+                    move || {
+                        let _token = claim_back_handler_scope();
+                        on_back_press(move || {
+                            if !open.get_untracked() || presence.closing.get_untracked() {
+                                return false;
+                            }
+                            cx.emit(GlassSearchOverlayEvent::OpenChange(false));
+                            true
+                        });
+                        Children::default()
                     },
                 ))
         },

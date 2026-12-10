@@ -139,13 +139,19 @@ pub fn NavigationRail(props: NavigationRailProps, _cx: Scope<NoEvent>) -> impl I
 
     let is_glass_rail = move || glass_memo.get() && t.is_os4();
     let rail_width = move || {
-        if collapsed_memo.get() {
-            px(props.collapsed_width.get().max(64.0))
+        let base = if collapsed_memo.get() {
+            props.collapsed_width.get().max(64.0)
         } else if is_glass_rail() {
-            px(props.width.get().max(180.0))
+            props.width.get().max(180.0)
         } else {
-            px(240.0)
-        }
+            240.0
+        };
+        let sa_l = if is_glass_rail() {
+            0.0
+        } else {
+            safe_area().left.0
+        };
+        px(base + sa_l)
     };
 
     // Exact `GlassShadow.kt:33` (`GlassShadows.Float`): whisper-light `5%` alpha (`0x0D`),
@@ -224,14 +230,38 @@ pub fn NavigationRail(props: NavigationRailProps, _cx: Scope<NoEvent>) -> impl I
                     .border_color(move || t.color(NAV_RAIL_BORDER))
             },
         )
-        .px(move || {
+        .pl(move || {
+            let base = if collapsed_memo.get() { 8.0 } else { 12.0 };
+            let sa_l = if is_glass_rail() {
+                0.0
+            } else {
+                safe_area().left.0
+            };
+            px(base + sa_l)
+        })
+        .pr(move || {
             if collapsed_memo.get() {
                 px(8.0)
             } else {
                 px(12.0)
             }
         })
-        .py(px(12.0))
+        .pt(move || {
+            px(12.0
+                + if is_glass_rail() {
+                    0.0
+                } else {
+                    safe_area().top.0
+                })
+        })
+        .pb(move || {
+            px(12.0
+                + if is_glass_rail() {
+                    0.0
+                } else {
+                    safe_area().bottom.0
+                })
+        })
         .gap(px(8.0))
         .child(view().w_full().child(props.header.place(|s| s)))
         .child(
@@ -251,9 +281,27 @@ pub fn NavigationRail(props: NavigationRailProps, _cx: Scope<NoEvent>) -> impl I
     view()
         .h_full()
         .flex_shrink_0()
-        .pl(move || if is_glass_rail() { px(12.0) } else { px(0.0) })
-        .pb(move || if is_glass_rail() { px(12.0) } else { px(0.0) })
-        .pt(move || if is_glass_rail() { px(4.0) } else { px(0.0) })
+        .pl(move || {
+            if is_glass_rail() {
+                px(12.0 + safe_area().left.0)
+            } else {
+                px(0.0)
+            }
+        })
+        .pb(move || {
+            if is_glass_rail() {
+                px(12.0 + safe_area().bottom.0)
+            } else {
+                px(0.0)
+            }
+        })
+        .pt(move || {
+            if is_glass_rail() {
+                px(4.0 + safe_area().top.0)
+            } else {
+                px(0.0)
+            }
+        })
         .pr(px(0.0))
         .child(panel)
 }
@@ -997,10 +1045,12 @@ pub fn GlassNavigationRail(
         let prim = items_prop.get_untracked();
         let badges = show_badges_prop.get_untracked();
         let active_id = active_prop.get_untracked();
+        let sa = untracked(safe_area);
+        let avail_vw = (vw - sa.left.0 - sa.right.0).max(360.0);
         let (col_w, slots) =
-            compute_collapsed_slots(&prim, badges, vw, untracked(|| t.scale_factor()));
+            compute_collapsed_slots(&prim, badges, avail_vw, untracked(|| t.scale_factor()));
         sync_slot_layout(col_w, &slots);
-        let col_x = ((vw - col_w) * 0.5).max(12.0);
+        let col_x = (sa.left.0 + (avail_vw - col_w) * 0.5).max(12.0 + sa.left.0);
         cap_drag.set_track_page_x(col_x);
         let drag_slots: Vec<DragSlot> = slots
             .iter()
@@ -1019,13 +1069,18 @@ pub fn GlassNavigationRail(
         cap_drag.update_slot_geometry(drag_slots, settled, force_snap);
     };
 
-    // Sync `Scaffold` right-pane clearance (`overlay_start = (exp_w + 12) * morph_p`),
+    // Sync `Scaffold` right-pane clearance (`overlay_start = (exp_w + 12 + safe_left) * morph_p`),
     // collapsed top-capsule obstruction X (`LocalTopAppBarCenterObstructionStart`), and `search_top`.
     let update_scaffold_inset =
         move |mp: f32, vis: bool, exp_w: f32, expanded_now: bool, col_x: f32| {
             if let Some(ctx) = inset_ctx {
                 let mp_c = mp.clamp(0.0, 1.0);
-                let clearance = if vis { (exp_w + 12.0) * mp_c } else { 0.0 };
+                let sa_l = untracked(|| safe_area().left.0);
+                let clearance = if vis {
+                    (exp_w + 12.0 + sa_l) * mp_c
+                } else {
+                    0.0
+                };
                 match ctx.live_overlay_start.get_untracked() {
                     Some(cur) if (cur - clearance).abs() <= 0.25 => {}
                     _ => ctx.live_overlay_start.set(Some(clearance)),
@@ -1090,13 +1145,15 @@ pub fn GlassNavigationRail(
         let prim = items_prop.get_untracked();
         let sec = secondary_prop.get_untracked();
         let badges = show_badges_prop.get_untracked();
+        let sa = untracked(safe_area);
+        let exp_x = 12.0 + sa.left.0;
         let exp_w = expanded_width_prop.get_untracked().max(200.0);
-        let exp_h = (vh - 16.0).max(160.0);
+        let exp_h = (vh - 16.0 - sa.top.0 - sa.bottom.0).max(160.0);
         let vis = visible_prop.get_untracked();
         let active_id = active_prop.get_untracked();
         let exp_now = expanded_prop.get_untracked();
 
-        // Fast path while stationary-expanded (`>= 1200px` resize): panel sits at fixed `x=12, w=exp_w`
+        // Fast path while stationary-expanded (`>= 1200px` resize): panel sits at fixed `x=exp_x, w=exp_w`
         // and all row `f=1.0` geometry ignores collapsed slots -> skip `compute_collapsed_slots` & 40 row closures!
         let stationary_expanded = snap_indicator
             && exp_now
@@ -1133,7 +1190,7 @@ pub fn GlassNavigationRail(
                     )
                 }
             });
-            set_if_dirty(panel_x, 12.0);
+            set_if_dirty(panel_x, exp_x);
             set_if_dirty(panel_w, exp_w);
             set_if_dirty(panel_h, exp_h);
             set_if_dirty(panel_r, 20.0);
@@ -1145,21 +1202,22 @@ pub fn GlassNavigationRail(
             set_if_dirty(ind_w, ind.2);
             set_if_dirty(ind_h, ind.3);
             set_if_dirty(ind_alpha, ind.4);
-            update_scaffold_inset(1.0, vis, exp_w, true, 12.0);
+            update_scaffold_inset(1.0, vis, exp_w, true, exp_x);
             return;
         }
 
+        let avail_vw = (vw - sa.left.0 - sa.right.0).max(360.0);
         let (col_w, slots) =
-            compute_collapsed_slots(&prim, badges, vw, untracked(|| t.scale_factor()));
+            compute_collapsed_slots(&prim, badges, avail_vw, untracked(|| t.scale_factor()));
         sync_slot_layout(col_w, &slots);
-        let col_x = ((vw - col_w) * 0.5).max(12.0);
+        let col_x = (sa.left.0 + (avail_vw - col_w) * 0.5).max(exp_x);
 
         let (px_val, pw_val, ph_val, pr_val, mp_val, ia_val, tp_val, rows, ind_rect) =
             anim.with(|a| {
                 let mp = a.morph_p.value.clamp(0.0, 1.0);
                 let xp = a.x_value();
                 let hp = a.h_p.value.clamp(0.0, 1.08);
-                let x = rail_lerp(col_x, 12.0, xp);
+                let x = rail_lerp(col_x, exp_x, xp);
                 let w = rail_lerp(col_w, exp_w, mp).max(44.0);
                 let h = rail_lerp(44.0, exp_h, hp).max(44.0);
                 let r = rail_lerp(22.0, 20.0, mp);
@@ -1449,9 +1507,10 @@ pub fn GlassNavigationRail(
         });
     });
 
-    // Live reactive update on window resize, visibility toggle, items, scale, or badge toggle
+    // Live reactive update on window resize, safe area, visibility toggle, items, scale, or badge toggle
     effect(move || {
         let win = window();
+        let _sa = safe_area();
         let _vis = visible_prop.get();
         let _badges = show_badges_prop.get();
         let _ew = expanded_width_prop.get();
@@ -1980,7 +2039,7 @@ pub fn GlassNavigationRail(
                     .test_id("glass-navigation-rail")
                     .absolute()
                     .left(move || px(panel_x.get()))
-                    .top(px(4.0))
+                    .top(move || px(4.0 + safe_area().top.0))
                     .w(move || px(panel_w.get()))
                     .h(move || px(panel_h.get()))
                     .rounded(move || px(panel_r.get()))

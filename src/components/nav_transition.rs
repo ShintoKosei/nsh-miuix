@@ -3,16 +3,47 @@
 //! rendering cuts with simultaneous dual-layer Push/Pop slide + parallax + scrim
 //! (`NavTransitions.kt`) and smooth directional Tab crossfade (`PagerGestureUtils.kt`).
 
-use std::time::Duration;
+use std::{
+    cell::RefCell,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use nsh_core::{
-    TouchEvent, TouchPhase,
+    BackPhase, BackProgressEvent, TouchEvent, TouchPhase,
     element::{
         AnimatedValue, Animation, ClaimRequest, ResponderEvent, Timing, TouchClaim, animated_value,
     },
     prelude::*,
     time::{Instant, now},
 };
+
+static NEXT_BACK_TOKEN: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static BACK_HANDLER_STACK: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Pushes a LIFO back-handler ownership token for the current `when(...)` owner scope and pops it
+/// on cleanup so Android 14+ predictive `on_back_progress` only drives the topmost active layer.
+pub(crate) fn claim_back_handler_scope() -> u64 {
+    let token = NEXT_BACK_TOKEN.fetch_add(1, Ordering::Relaxed);
+    BACK_HANDLER_STACK.with(|s| s.borrow_mut().push(token));
+    cleanup(move || {
+        BACK_HANDLER_STACK.with(|s| {
+            let mut list = s.borrow_mut();
+            if let Some(pos) = list.iter().rposition(|&t| t == token) {
+                list.remove(pos);
+            }
+        });
+    });
+    token
+}
+
+#[inline]
+fn is_top_back_handler(token: u64) -> bool {
+    BACK_HANDLER_STACK.with(|s| s.borrow().last().copied() == Some(token))
+}
 
 use crate::{
     components::{
@@ -65,6 +96,13 @@ pub struct NavStackProps {
     /// Enables full-screen Left→Right mouse/touch Swipe Back to interactively pop the pushed page (`false` default).
     #[prop(default)]
     pub enable_swipe_back: Prop<bool>,
+    /// Intercepts Android system back press while `open` is `true` to pop this layer (`true` default).
+    #[prop(default = true)]
+    pub close_on_back: Prop<bool>,
+    /// Follows Android 14+ predictive back gesture progress (`on_back_progress`) with live
+    /// parallax and corner-clip preview (`true` default).
+    #[prop(default = true)]
+    pub enable_predictive_back: Prop<bool>,
     /// Persistent primary page rendered underneath the pushed stack (preserves scroll & state).
     pub base: Prop<Option<Slot>>,
     /// Secondary page content pushed over `base` (kept alive through Pop exit via `Presence`).
@@ -93,6 +131,8 @@ pub fn NavStack(props: NavStackProps, cx: Scope<NavStackEvent>) -> impl IntoElem
     let dim_prop = props.enable_dim;
     let block_input_prop = props.block_input_during_transition;
     let swipe_back_prop = props.enable_swipe_back;
+    let close_on_back_prop = props.close_on_back;
+    let predictive_back_prop = props.enable_predictive_back;
     let width = stored(960.0_f32);
 
     let initial_open = open.get_untracked();
@@ -764,6 +804,70 @@ pub fn NavStack(props: NavStackProps, cx: Scope<NavStackEvent>) -> impl IntoElem
                     .absolute()
                     .inset_0()
                     .pointer_events(PointerEvents::Auto)
+            },
+        ))
+        // Dynamic Android system back & Android 14+ predictive back scope: registered ONLY while
+        // this pushed layer is open and not closing, so nested stacks unwind strictly LIFO and
+        // returning to root leaves zero listeners so the platform can exit cleanly.
+        .child(when(
+            move || open.get() && !closing.get() && close_on_back_prop.get(),
+            move || {
+                let back_token = claim_back_handler_scope();
+                on_back_press(move || {
+                    if !open.get_untracked() || closing.get_untracked() {
+                        return false;
+                    }
+                    if swiping.get_untracked() {
+                        finish_swipe(9999.0, false);
+                    } else {
+                        cx.emit(NavStackEvent::SwipeBack);
+                    }
+                    true
+                });
+                when(
+                    move || predictive_back_prop.get(),
+                    move || {
+                        on_back_progress(move |ev: &BackProgressEvent| {
+                            if !open.get_untracked() || closing.get_untracked() {
+                                return;
+                            }
+                            if !is_top_back_handler(back_token) {
+                                if ev.phase == BackPhase::Cancel && swiping.get_untracked() {
+                                    finish_swipe(0.0, true);
+                                }
+                                return;
+                            }
+                            match ev.phase {
+                                BackPhase::Start => {
+                                    generation.replace(generation.get().wrapping_add(1));
+                                    closing.set(false);
+                                    swiping.set(true);
+                                    transitioning.set(true);
+                                    let p = ev.progress.0.clamp(0.0, 1.0);
+                                    swipe_progress.set(p);
+                                    apply_swipe_frame(p);
+                                }
+                                BackPhase::Move => {
+                                    if !swiping.get_untracked() {
+                                        generation.replace(generation.get().wrapping_add(1));
+                                        closing.set(false);
+                                        swiping.set(true);
+                                        transitioning.set(true);
+                                    }
+                                    let p = ev.progress.0.clamp(0.0, 1.0);
+                                    swipe_progress.set(p);
+                                    apply_swipe_frame(p);
+                                }
+                                BackPhase::Cancel => {
+                                    finish_swipe(0.0, true);
+                                }
+                                BackPhase::End => {}
+                                _ => {}
+                            }
+                        });
+                        Children::default()
+                    },
+                )
             },
         ))
 }

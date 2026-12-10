@@ -273,7 +273,7 @@ pub fn TextField(props: TextFieldProps, cx: Scope<TextFieldEvent>) -> impl IntoE
         })
         .placeholder_color(move || {
             let c = t.color(TEXT_FIELD_PLACEHOLDER);
-            if dark() { c.dark } else { c.light }
+            if t.is_dark() { c.dark } else { c.light }
         })
         .text_size(font_size)
         .line_height(move || line_height(font_size()))

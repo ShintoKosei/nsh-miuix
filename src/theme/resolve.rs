@@ -87,6 +87,16 @@ impl Theme {
         self.scoped().and_then(|s| s.appearance)
     }
 
+    /// Resolves whether dark appearance is active in this scope (`ThemeScope::appearance`
+    /// overrides host `nsh_core::prelude::dark()`).
+    pub fn is_dark(&self) -> bool {
+        match self.forced_appearance() {
+            Some(ThemeAppearance::Dark) => true,
+            Some(ThemeAppearance::Light) => false,
+            None => nsh_core::prelude::dark(),
+        }
+    }
+
     /// Active visual generation (`ThemeStyle::Os4` by default, or `ThemeStyle::Os3`).
     /// Subscribes ONLY to [`StyleContext`] so Monet / token / scale edits never retrigger callers.
     pub fn style(&self) -> ThemeStyle {

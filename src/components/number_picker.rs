@@ -343,11 +343,9 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
                 return;
             };
             let t_now = nsh_core::time::now();
-            let elapsed_ms = last_ts
-                .replace(Some(t_now))
-                .map_or(0, |prev_t| {
-                    t_now.saturating_duration_since(prev_t).as_millis() as u64
-                });
+            let elapsed_ms = last_ts.replace(Some(t_now)).map_or(0, |prev_t| {
+                t_now.saturating_duration_since(prev_t).as_millis() as u64
+            });
             let dt = elapsed_ms.max(8) as f32 / 1000.0;
 
             let dy = ev.location.y.0 - prev;

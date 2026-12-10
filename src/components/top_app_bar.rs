@@ -108,6 +108,14 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
     let sync = use_context::<ScrollHeaderContext>();
     let scaffold_ctx = use_context::<ScaffoldContentContext>();
     let start_inset = move || scaffold_ctx.map_or(0.0, |c| c.overlay_start.get());
+    let left_safe = move || {
+        if start_inset() <= 0.5 {
+            safe_area().left.0
+        } else {
+            0.0
+        }
+    };
+    let right_safe = move || safe_area().right.0;
 
     let bar_inset_ref = element_ref();
     let inset_memo = computed(start_inset);
@@ -270,8 +278,8 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
     });
     let is_obstructed = computed(move || obstruction_x.get().is_some());
     let centered_dx = move || {
-        let inset = start_inset();
-        let avail_w = (bar_w.get() - inset).max(200.0);
+        let inset = start_inset() + left_safe();
+        let avail_w = (bar_w.get() - inset - right_safe()).max(200.0);
         let leading_edge = pad_h() + nav_w.get() + 8.0;
         ((avail_w * 0.5 - title_w.get() * 0.5) - leading_edge).max(0.0)
     };
@@ -312,11 +320,13 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 .justify_center()
                 .max_w(move || {
                     if let Some(cap_x) = obstruction_x.get() {
-                        let start_x = start_inset() + pad_h() + nav_w.get() + 8.0;
+                        let start_x = start_inset() + left_safe() + pad_h() + nav_w.get() + 8.0;
                         px((cap_x - start_x - 12.0).max(48.0))
                     } else {
                         let avail = bar_w.get()
                             - start_inset()
+                            - left_safe()
+                            - right_safe()
                             - pad_h() * 2.0
                             - nav_w.get()
                             - act_w.get()
@@ -360,8 +370,8 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
     let pinned_row = view()
         .w_full()
         .min_h(move || t.length(TOP_APP_BAR_HEIGHT))
-        .pl(move || px(start_inset() + pad_h()))
-        .pr(move || px(pad_h()))
+        .pl(move || px(start_inset() + left_safe() + pad_h()))
+        .pr(move || px(pad_h() + right_safe()))
         .flex_row()
         .items_center()
         .justify_between()
@@ -421,8 +431,8 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         .w_full()
         .h(expanded_height)
         .overflow_hidden()
-        .pl(move || px(start_inset() + if is_wide_screen() { 26.0 } else { 20.0 }))
-        .pr(move || if is_wide_screen() { px(26.0) } else { px(20.0) })
+        .pl(move || px(start_inset() + left_safe() + if is_wide_screen() { 26.0 } else { 20.0 }))
+        .pr(move || px((if is_wide_screen() { 26.0 } else { 20.0 }) + right_safe()))
         .flex_col()
         .justify_center()
         .bind_opacity(&large_alpha)
@@ -539,6 +549,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         .element_ref(&bar_inset_ref)
         .relative()
         .w_full()
+        .pt(move || safe_area().top)
         .flex_col()
         .flex_shrink_0()
         .overflow_hidden()
@@ -559,7 +570,8 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         .child(
             view()
                 .w_full()
-                .pl(move || px(start_inset()))
+                .pl(move || px(start_inset() + left_safe()))
+                .pr(move || px(right_safe()))
                 .child(props.bottom.place(|s| s)),
         )
 }

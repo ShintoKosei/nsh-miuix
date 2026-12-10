@@ -1,0 +1,528 @@
+//! Headless regression tests for `nsh-miuix v0.1.1`:
+//! 1. `BgEffectSurface` OS2 & OS3 dark mode under `<ThemeScope appearance="dark">` (host Light)
+//!    plus instant live Light <-> Dark refresh even with `dynamic = false` and dark anchor points.
+//! 2. `safe_area()` inset clearance across `TopAppBar`, `ScrollArea`, and docked/floating `NavigationBar`.
+//! 3. Nested `NavStack` + `GlassSearchOverlay` + `SearchBar` strict LIFO Android Back press,
+//!    Android 14+ predictive back (`BackProgressEvent`), and zero-listener pass-through at root.
+
+use std::time::Duration;
+
+use nsh_core::{
+    BackPhase, BackProgressEvent, EventKind, PanEdge, ROOT_ID, Size as Viewport, geometry::Edges,
+    platform::Os, prelude::*,
+};
+use nsh_engine::{ColorScheme, EngineConfig, Environment};
+use nsh_miuix::{
+    BgEffectVariant, IconName, ThemeAppearance, bg_effect_surface, button, glass_search_overlay,
+    icon_button, nav_stack, navigation_bar, navigation_bar_item, scaffold, scroll_area,
+    scroll_sync, search_bar, theme_scope, top_app_bar,
+};
+use nsh_testing::Headless;
+
+fn relative_luminance(rgba: u32) -> f32 {
+    let r = ((rgba >> 24) & 0xff) as f32 / 255.0;
+    let g = ((rgba >> 16) & 0xff) as f32 / 255.0;
+    let b = ((rgba >> 8) & 0xff) as f32 / 255.0;
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+// =========================================================================
+// 1. BgEffectSurface dark mode & live ThemeScope appearance switching
+// =========================================================================
+
+#[component]
+fn BgEffectDarkHarness() -> impl IntoElement {
+    let is_dark = signal(true);
+    let is_os2 = signal(false);
+
+    theme_scope()
+        .appearance(move || {
+            if is_dark.get() {
+                Some(ThemeAppearance::Dark)
+            } else {
+                Some(ThemeAppearance::Light)
+            }
+        })
+        .surface(true)
+        .child(
+            view()
+                .w_full()
+                .h_full()
+                .flex_col()
+                .child(
+                    bg_effect_surface()
+                        .variant(move || {
+                            if is_os2.get() {
+                                BgEffectVariant::Os2
+                            } else {
+                                BgEffectVariant::Os3
+                            }
+                        })
+                        .dynamic(false)
+                        .child(
+                            view()
+                                .w(px(640.0))
+                                .h(px(400.0))
+                                .flex_row()
+                                .gap(px(8.0))
+                                .p(px(12.0))
+                                .child(
+                                    button()
+                                        .test_id("toggle-appearance")
+                                        .on_press(move || is_dark.update(|d| *d = !*d))
+                                        .child(text("Toggle Appearance")),
+                                )
+                                .child(
+                                    button()
+                                        .test_id("toggle-variant")
+                                        .on_press(move || is_os2.update(|v| *v = !*v))
+                                        .child(text("Toggle Variant")),
+                                ),
+                        ),
+                )
+                .child(text(move || {
+                    format!(
+                        "mode={} variant={}",
+                        if is_dark.get() { "dark" } else { "light" },
+                        if is_os2.get() { "os2" } else { "os3" }
+                    )
+                })),
+        )
+}
+
+#[test]
+fn bg_effect_dark_theme_scope_and_live_toggle() {
+    let config = EngineConfig {
+        viewport: Viewport::new(px(900.0), px(640.0)),
+        // Deliberately use a Light host OS so `<ThemeScope appearance="dark">` must win!
+        environment: Environment {
+            os: Os::Windows,
+            color_scheme: ColorScheme::Light,
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<BgEffectDarkHarness>())
+    };
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("text:mode=dark variant=os3").unwrap();
+
+    // 1. OS3 Dark under Light host -> deep dark base (luminance << 0.15)
+    let os3_dark_bg = app
+        .screen()
+        .view_style("id:bg-effect-root")
+        .unwrap()
+        .unwrap()
+        .background_color
+        .expect("bg-effect-root must have a background color");
+    assert!(
+        relative_luminance(os3_dark_bg) < 0.15,
+        "OS3 dark base must be dark, got #{os3_dark_bg:08x} (lum={:.3})",
+        relative_luminance(os3_dark_bg)
+    );
+
+    // 2. Switch to OS2 Dark (static dynamic=false) -> still deep dark, capture blob-0 X
+    app.press("id:toggle-variant").unwrap();
+    app.wait_for("text:mode=dark variant=os2").unwrap();
+    let os2_dark_bg = app
+        .screen()
+        .view_style("id:bg-effect-root")
+        .unwrap()
+        .unwrap()
+        .background_color
+        .unwrap();
+    assert!(
+        relative_luminance(os2_dark_bg) < 0.15,
+        "OS2 dark base must be dark, got #{os2_dark_bg:08x}"
+    );
+    let blob0_dark_x = app
+        .screen()
+        .layout("id:bg-effect-blob-0")
+        .unwrap()
+        .unwrap()
+        .bounds
+        .origin
+        .x
+        .0;
+
+    // 3. Switch to OS2 Light (static dynamic=false) -> immediately flips bright + shifts OS2 anchor points!
+    app.press("id:toggle-appearance").unwrap();
+    app.wait_for("text:mode=light variant=os2").unwrap();
+    let os2_light_bg = app
+        .screen()
+        .view_style("id:bg-effect-root")
+        .unwrap()
+        .unwrap()
+        .background_color
+        .unwrap();
+    assert!(
+        relative_luminance(os2_light_bg) > 0.85,
+        "OS2 light base must be bright, got #{os2_light_bg:08x}"
+    );
+    let blob0_light_x = app
+        .screen()
+        .layout("id:bg-effect-blob-0")
+        .unwrap()
+        .unwrap()
+        .bounds
+        .origin
+        .x
+        .0;
+    assert!(
+        (blob0_light_x - blob0_dark_x).abs() > 30.0,
+        "OS2 light vs dark must use distinct BgEffectConfig anchor points: dark_x={blob0_dark_x}, light_x={blob0_light_x}"
+    );
+
+    // 4. Switch back to Dark + OS3 -> immediately restores dark base
+    app.press("id:toggle-appearance").unwrap();
+    app.press("id:toggle-variant").unwrap();
+    app.wait_for("text:mode=dark variant=os3").unwrap();
+    let os3_dark_again = app
+        .screen()
+        .view_style("id:bg-effect-root")
+        .unwrap()
+        .unwrap()
+        .background_color
+        .unwrap();
+    assert!(
+        relative_luminance(os3_dark_again) < 0.15,
+        "OS3 dark base must refresh immediately back to dark, got #{os3_dark_again:08x}"
+    );
+}
+
+// =========================================================================
+// 2. Android / iOS notch & gesture-bar safe_area() clearance
+// =========================================================================
+
+#[component]
+fn SafeAreaHarness() -> impl IntoElement {
+    let floating_bar = signal(true);
+
+    scaffold()
+        .overlay_top_bar(true)
+        .floating_bottom_bar(move || floating_bar.get())
+        .bottom_bar(
+            navigation_bar()
+                .test_id("safe-nav-bar")
+                .floating(move || floating_bar.get())
+                .glass(true)
+                .child(
+                    navigation_bar_item()
+                        .label("Home")
+                        .icon(Some(IconName::HomeScreen))
+                        .selected(true),
+                )
+                .child(
+                    navigation_bar_item()
+                        .label("Settings")
+                        .icon(Some(IconName::AppSettings))
+                        .selected(false),
+                ),
+        )
+        .child(
+            scroll_sync()
+                .child(
+                    scroll_area().top_inset(56.0).bottom_inset(92.0).child(
+                        view().test_id("first-card").w_full().p(px(16.0)).child(
+                            button()
+                                .test_id("toggle-floating-bar")
+                                .on_press(move || floating_bar.update(|f| *f = !*f))
+                                .child(text("Toggle Floating Bar")),
+                        ),
+                    ),
+                )
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .child(
+                            top_app_bar()
+                                .title("Notch Safe")
+                                .glass(true)
+                                .navigation(
+                                    icon_button()
+                                        .test_id("top-nav-btn")
+                                        .icon(IconName::ChevronBackward)
+                                        .accessibility_label("Back"),
+                                )
+                                .actions(
+                                    icon_button()
+                                        .test_id("top-act-btn")
+                                        .icon(IconName::More)
+                                        .accessibility_label("More"),
+                                ),
+                        ),
+                ),
+        )
+}
+
+#[test]
+fn safe_area_top_app_bar_scroll_area_and_navigation_bar() {
+    let safe = Edges {
+        top: px(44.0),
+        right: px(0.0),
+        bottom: px(34.0),
+        left: px(0.0),
+    };
+    let config = EngineConfig {
+        viewport: Viewport::new(px(393.0), px(852.0)),
+        environment: Environment {
+            os: Os::Android,
+            color_scheme: ColorScheme::Light,
+            safe_area: safe,
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<SafeAreaHarness>())
+    };
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:top-nav-btn").unwrap();
+
+    // 1. TopAppBar interactive buttons clear the 44pt status-bar/cutout safe area
+    let nav_btn = app.screen().layout("id:top-nav-btn").unwrap().unwrap();
+    let act_btn = app.screen().layout("id:top-act-btn").unwrap().unwrap();
+    assert!(
+        nav_btn.bounds.origin.y.0 >= 44.0,
+        "TopAppBar leading button must clear safe_area.top=44, got y={}",
+        nav_btn.bounds.origin.y.0
+    );
+    assert!(
+        act_btn.bounds.origin.y.0 >= 44.0,
+        "TopAppBar action button must clear safe_area.top=44, got y={}",
+        act_btn.bounds.origin.y.0
+    );
+
+    // 2. ScrollArea with overlay top_inset=56 adds safe_area.top=44 -> first card starts >= 100pt
+    let first_card = app.screen().layout("id:first-card").unwrap().unwrap();
+    assert!(
+        first_card.bounds.origin.y.0 >= 99.0,
+        "ScrollArea overlay top_inset must include safe_area.top=44, got y={}",
+        first_card.bounds.origin.y.0
+    );
+
+    // 3. Floating NavigationBar bottom margin is 20 + safe_area.bottom(34) = 54pt
+    let floating_capsule = app
+        .screen()
+        .layout("id:glass-nav-bar-capsule")
+        .unwrap()
+        .unwrap();
+    let floating_bottom_edge =
+        floating_capsule.bounds.origin.y.0 + floating_capsule.bounds.size.height.0;
+    assert!(
+        floating_bottom_edge <= 852.0 - 52.0,
+        "Floating NavigationBar must clear 20 + safe_area.bottom(34) = 54pt, got bottom={floating_bottom_edge}"
+    );
+
+    // 4. Docked NavigationBar keeps interactive capsule clear of safe_area.bottom(34) while bar extends to bottom
+    app.press("id:toggle-floating-bar").unwrap();
+    let _ = app.settle();
+    let docked_bar = app.screen().layout("id:safe-nav-bar").unwrap().unwrap();
+    let docked_capsule = app
+        .screen()
+        .layout("id:glass-nav-bar-capsule")
+        .unwrap()
+        .unwrap();
+    let docked_bar_bottom = docked_bar.bounds.origin.y.0 + docked_bar.bounds.size.height.0;
+    let docked_row_bottom = docked_capsule.bounds.origin.y.0 + docked_capsule.bounds.size.height.0;
+    assert!(
+        docked_bar_bottom >= 851.0,
+        "Docked NavigationBar background must extend to physical bottom edge, got {docked_bar_bottom}"
+    );
+    assert!(
+        docked_row_bottom <= 852.0 - 33.0,
+        "Docked NavigationBar items must clear safe_area.bottom=34, got bottom={docked_row_bottom}"
+    );
+}
+
+// =========================================================================
+// 3. Nested NavStack + SearchBar + GlassSearchOverlay LIFO Back & Predictive Back
+// =========================================================================
+
+#[component]
+fn NestedBackHarness() -> impl IntoElement {
+    let outer_open = signal(false);
+    let inner_open = signal(false);
+    let search_overlay_open = signal(false);
+    let inline_search_expanded = signal(false);
+
+    let root_page = view()
+        .w_full()
+        .h_full()
+        .p(px(16.0))
+        .gap(px(8.0))
+        .flex_col()
+        .child(
+            button()
+                .test_id("open-outer")
+                .on_press(move || outer_open.set(true))
+                .child(text("Open Outer")),
+        )
+        .child(text(move || {
+            format!(
+                "state:outer={} inner={} overlay={} inline={}",
+                outer_open.get(),
+                inner_open.get(),
+                search_overlay_open.get(),
+                inline_search_expanded.get()
+            )
+        }));
+
+    let outer_page = view()
+        .w_full()
+        .h_full()
+        .p(px(16.0))
+        .gap(px(8.0))
+        .flex_col()
+        .child(
+            search_bar()
+                .expanded(move || Some(inline_search_expanded.get()))
+                .on_expanded_change(move |v: &bool| inline_search_expanded.set(*v)),
+        )
+        .child(
+            button()
+                .test_id("open-inline")
+                .on_press(move || inline_search_expanded.set(true))
+                .child(text("Expand Inline Search")),
+        )
+        .child(
+            button()
+                .test_id("open-inner")
+                .on_press(move || inner_open.set(true))
+                .child(text("Open Inner")),
+        );
+
+    let inner_page = view()
+        .relative()
+        .w_full()
+        .h_full()
+        .p(px(16.0))
+        .gap(px(8.0))
+        .flex_col()
+        .child(
+            button()
+                .test_id("open-search-overlay")
+                .on_press(move || search_overlay_open.set(true))
+                .child(text("Open Search Overlay")),
+        )
+        .child(
+            glass_search_overlay()
+                .open(move || search_overlay_open.get())
+                .on_open_change(move |v: &bool| search_overlay_open.set(*v))
+                .child(text("Overlay Results")),
+        );
+
+    nav_stack()
+        .open(move || outer_open.get())
+        .on_swipe_back(move || outer_open.set(false))
+        .base(root_page)
+        .child(
+            nav_stack()
+                .open(move || inner_open.get())
+                .on_swipe_back(move || inner_open.set(false))
+                .base(outer_page)
+                .child(inner_page),
+        )
+}
+
+#[test]
+fn nested_nav_stack_and_search_lifo_back_and_predictive_back() {
+    let config = EngineConfig {
+        viewport: Viewport::new(px(420.0), px(800.0)),
+        environment: Environment {
+            os: Os::Android,
+            color_scheme: ColorScheme::Light,
+            reduce_motion: true,
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<NestedBackHarness>())
+    };
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("text:state:outer=false inner=false overlay=false inline=false")
+        .unwrap();
+
+    // At root with everything closed, Android Back must NOT be intercepted so the app exits cleanly.
+    assert!(
+        app.back().is_err(),
+        "At root with no active NavStack or search, Back must fall through to platform exit"
+    );
+
+    // Push Outer -> Inner -> GlassSearchOverlay
+    app.press("id:open-outer").unwrap();
+    app.wait_for("id:open-inner").unwrap();
+    app.press("id:open-inner").unwrap();
+    app.wait_for("id:open-search-overlay").unwrap();
+    app.press("id:open-search-overlay").unwrap();
+    app.wait_for("id:glass-search-overlay-root").unwrap();
+
+    // 1. Back dismisses GlassSearchOverlay FIRST (inner & outer stay open)
+    app.back().unwrap();
+    app.wait_for_gone("id:glass-search-overlay-root", Duration::from_millis(500))
+        .unwrap();
+    assert!(app.shows("Open Search Overlay"));
+
+    // 2. Android 14+ predictive back gesture Start -> Move -> Cancel keeps Inner open
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::BackProgress,
+        BackProgressEvent::new(BackPhase::Start, percentage(0.0), Some(PanEdge::Left)).payload(),
+    );
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::BackProgress,
+        BackProgressEvent::new(BackPhase::Move, percentage(0.42), Some(PanEdge::Left)).payload(),
+    );
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::BackProgress,
+        BackProgressEvent::new(BackPhase::Cancel, percentage(0.42), Some(PanEdge::Left)).payload(),
+    );
+    let _ = app.settle();
+    assert!(
+        app.shows("Open Search Overlay"),
+        "Cancelled predictive back gesture must keep inner page open"
+    );
+
+    // 3. Predictive back Start -> Move -> End -> BackPress commits Inner pop (Outer stays open)
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::BackProgress,
+        BackProgressEvent::new(BackPhase::Start, percentage(0.0), Some(PanEdge::Left)).payload(),
+    );
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::BackProgress,
+        BackProgressEvent::new(BackPhase::Move, percentage(0.60), Some(PanEdge::Left)).payload(),
+    );
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::BackProgress,
+        BackProgressEvent::new(BackPhase::End, percentage(0.60), Some(PanEdge::Left)).payload(),
+    );
+    app.back().unwrap();
+    app.wait_for_gone("id:open-search-overlay", Duration::from_millis(500))
+        .unwrap();
+    assert!(app.shows("Open Inner"));
+
+    // 4. Expand inline SearchBar on Outer -> Back collapses SearchBar BEFORE popping Outer
+    app.press("id:open-inline").unwrap();
+    app.wait_for("text:Cancel").unwrap();
+    app.back().unwrap();
+    app.wait_for_gone("text:Cancel", Duration::from_millis(500))
+        .unwrap();
+    assert!(app.shows("Open Inner"));
+
+    // 5. Back now pops Outer back to Root
+    app.back().unwrap();
+    app.wait_for_gone("id:open-inner", Duration::from_millis(500))
+        .unwrap();
+    app.wait_for("text:state:outer=false inner=false overlay=false inline=false")
+        .unwrap();
+
+    // 6. Back at Root again must NOT be intercepted!
+    assert!(
+        app.back().is_err(),
+        "After unwinding all layers back to root, Back must release cleanly to platform"
+    );
+}

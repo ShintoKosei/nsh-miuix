@@ -1,4 +1,4 @@
-import { computed, View } from "nsh";
+import { appInfo, computed, View } from "nsh";
 import {
   ArrowPreference,
   BasicComponent,
@@ -75,12 +75,14 @@ export function SettingsPage(props: { state: GalleryState }) {
     return manual !== null ? manual : state.isWideScreen();
   });
 
+  const appVersion = `v${appInfo().version ?? "0.1.1"}`;
+
   return (
     <ScrollSync>
       {state.showTopAppBar() && state.topAppBarStyle() === "original" ? (
         <TopAppBar
           title={t("settings.title")}
-          subtitle="v0.1.0"
+          subtitle={appVersion}
           large={!state.isWideScreen()}
           hideTitle={state.showTopCapsule()}
           glass={false}
@@ -325,7 +327,7 @@ export function SettingsPage(props: { state: GalleryState }) {
         <View class="absolute top-0 left-0 right-0">
           <TopAppBar
             title={t("settings.title")}
-            subtitle="v0.1.0"
+            subtitle={appVersion}
             large={!state.isWideScreen()}
             hideTitle={state.showTopCapsule()}
             glass={true}

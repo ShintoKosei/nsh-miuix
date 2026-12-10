@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, View } from "nsh";
+import { computed, effect, safeArea, signal, Text, View } from "nsh";
 import type { GalleryState } from "../state/AppState";
 
 const CAPSULE_W_FALLBACK = 152;
@@ -24,21 +24,30 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
 
   const capsuleW = signal(CAPSULE_W_FALLBACK);
   const capsuleH = signal(CAPSULE_H_FALLBACK);
-  const posX = signal(Math.max(SAFE_MARGIN, Math.round((state.viewportWidth() - CAPSULE_W_FALLBACK) / 2)));
-  // Place below the 56px TopAppBar / Stage-2 top glass capsule so titles and CJK tabs stay unobstructed.
-  const posY = signal(62);
+  const initSafe = safeArea();
+  const posX = signal(
+    Math.max(
+      SAFE_MARGIN + initSafe.left,
+      Math.round((state.viewportWidth() - CAPSULE_W_FALLBACK) / 2),
+    ),
+  );
+  // Place below the 56px TopAppBar / Stage-2 top glass capsule + status-bar safe area.
+  const posY = signal(62 + initSafe.top);
 
-  // Keep capsule clamped inside the window safe area whenever viewport resizes.
+  // Keep capsule clamped inside the window safe area whenever viewport or safeArea changes.
   effect(() => {
-    const maxX = Math.max(SAFE_MARGIN, state.viewportWidth() - capsuleW() - SAFE_MARGIN);
-    const maxY = Math.max(SAFE_MARGIN, state.viewportHeight() - capsuleH() - SAFE_MARGIN);
+    const sa = safeArea();
+    const minX = SAFE_MARGIN + sa.left;
+    const minY = SAFE_MARGIN + sa.top;
+    const maxX = Math.max(minX, state.viewportWidth() - capsuleW() - SAFE_MARGIN - sa.right);
+    const maxY = Math.max(minY, state.viewportHeight() - capsuleH() - SAFE_MARGIN - sa.bottom);
     const cx = posX();
     const cy = posY();
-    if (cx < SAFE_MARGIN || cx > maxX) {
-      posX.set(Math.max(SAFE_MARGIN, Math.min(maxX, cx)));
+    if (cx < minX || cx > maxX) {
+      posX.set(Math.max(minX, Math.min(maxX, cx)));
     }
-    if (cy < SAFE_MARGIN || cy > maxY) {
-      posY.set(Math.max(SAFE_MARGIN, Math.min(maxY, cy)));
+    if (cy < minY || cy > maxY) {
+      posY.set(Math.max(minY, Math.min(maxY, cy)));
     }
   });
 
@@ -148,14 +157,17 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
           return true;
         }}
         onResponderMove={(e) => {
-          const maxX = Math.max(SAFE_MARGIN, state.viewportWidth() - capsuleW() - SAFE_MARGIN);
-          const maxY = Math.max(SAFE_MARGIN, state.viewportHeight() - capsuleH() - SAFE_MARGIN);
+          const sa = safeArea();
+          const minX = SAFE_MARGIN + sa.left;
+          const minY = SAFE_MARGIN + sa.top;
+          const maxX = Math.max(minX, state.viewportWidth() - capsuleW() - SAFE_MARGIN - sa.right);
+          const maxY = Math.max(minY, state.viewportHeight() - capsuleH() - SAFE_MARGIN - sa.bottom);
           const nextX = Math.max(
-            SAFE_MARGIN,
+            minX,
             Math.min(maxX, Math.round(dragStartX + (e.pageX - pointerStartX))),
           );
           const nextY = Math.max(
-            SAFE_MARGIN,
+            minY,
             Math.min(maxY, Math.round(dragStartY + (e.pageY - pointerStartY))),
           );
           posX.set(nextX);

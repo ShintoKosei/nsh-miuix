@@ -166,7 +166,7 @@ pub fn FloatingActionButton(
                 })
                 .style_with(move |s| {
                     let c = t.color(FAB_SHADOW);
-                    let col = if dark() { c.dark } else { c.light };
+                    let col = if t.is_dark() { c.dark } else { c.light };
                     s.shadow(vec![BoxShadow {
                         offset_x: px(0.0),
                         offset_y: px(4.0),

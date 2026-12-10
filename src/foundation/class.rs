@@ -32,7 +32,11 @@ impl Classes {
     /// Appends a color utility for the active appearance (without `dark:` prefix so
     /// app classes appended later retain higher specificity in both appearances).
     pub fn color(self, variant: &str, utility: &str, color: AdaptiveColor) -> Self {
-        let shown = if dark() { color.dark } else { color.light };
+        let shown = if crate::theme::theme().is_dark() {
+            color.dark
+        } else {
+            color.light
+        };
         let prefix = if variant.is_empty() {
             String::new()
         } else {
