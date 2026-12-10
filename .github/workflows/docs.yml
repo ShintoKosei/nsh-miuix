@@ -1,0 +1,80 @@
+name: Build VitePress Docs & Web Demo
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "docs/**"
+      - "src/**"
+      - "gallery/**"
+      - "themes/**"
+      - "assets/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    name: Build Web Demo (/demo) + VitePress v2 & Deploy Cloudflare Pages
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust stable + wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install NSH CLI & Build Web Wasm Demo into docs/public/demo
+        shell: bash
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          export PATH="$HOME/.nsh/bin:$PATH"
+          nsh --version
+          nsh component add web
+          rm -rf docs/public/demo
+          cd gallery
+          nsh package --target web -o ../docs/public/demo
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install VitePress dependencies & Build Docs
+        working-directory: docs
+        run: |
+          bun install --frozen-lockfile
+          bun run docs:build
+
+      - name: Upload combined Docs + /demo Static Site Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitepress-site-with-demo
+          path: docs/.vitepress/dist
+
+      - name: Deploy to Cloudflare Pages (nsh-miuix.8526.nl)
+        if: ${{ env.CF_TOKEN != '' && env.CF_ACCOUNT != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy docs/.vitepress/dist --project-name=nsh-miuix --branch=main

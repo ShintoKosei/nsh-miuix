@@ -1,0 +1,67 @@
+:root {
+  --miuix-color-primary: #3482ff;
+  --miuix-color-primary-container: #5d9bff;
+  --miuix-color-nsh-accent: #22c55e;
+  --miuix-color-outline: #d9d9d9;
+  --miuix-color-divider-line: #e0e0e0;
+
+  --vp-font-family-base: "MiSans VF", "MiSans", "Inter", "PingFang SC",
+    "Microsoft YaHei UI", ui-sans-serif, system-ui, sans-serif;
+
+  --vp-c-brand-1: var(--miuix-color-primary);
+  --vp-c-brand-2: var(--miuix-color-primary-container);
+  --vp-c-brand-3: var(--miuix-color-primary);
+  --vp-c-brand-soft: color-mix(in srgb, var(--miuix-color-primary) 12%, transparent);
+
+  --vp-c-divider: var(--miuix-color-divider-line);
+  --vp-c-gutter: var(--miuix-color-outline);
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(
+    125deg,
+    #16a34a 0%,
+    #3482ff 55%,
+    #5d9bff 100%
+  );
+  --vp-home-hero-image-background-image: linear-gradient(
+    135deg,
+    rgba(34, 197, 94, 0.38),
+    rgba(52, 130, 255, 0.42)
+  );
+  --vp-home-hero-image-filter: blur(44px);
+}
+
+.dark {
+  --miuix-color-primary: #277af7;
+  --miuix-color-primary-container: #338fe4;
+  --miuix-color-nsh-accent: #4ade80;
+  --miuix-color-outline: #404040;
+  --miuix-color-divider-line: #393939;
+  --vp-c-brand-soft: color-mix(in srgb, var(--miuix-color-primary) 18%, transparent);
+  --vp-home-hero-name-background: linear-gradient(
+    125deg,
+    #4ade80 0%,
+    #5daaff 55%,
+    #93c5fd 100%
+  );
+  --vp-home-hero-image-background-image: linear-gradient(
+    135deg,
+    rgba(74, 222, 128, 0.28),
+    rgba(39, 122, 247, 0.36)
+  );
+}
+
+.VPDoc h1 {
+  background: linear-gradient(
+    120deg,
+    var(--miuix-color-primary),
+    var(--miuix-color-primary-container)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.VPFeature {
+  border-radius: 16px !important;
+}

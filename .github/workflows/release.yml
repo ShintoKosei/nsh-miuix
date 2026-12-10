@@ -1,0 +1,263 @@
+name: Transparent Multi-Platform Demo Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Windows x64 (.exe Setup + Portable .zip)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install NSH CLI
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$HOME\AppData\Local\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Package Windows App & Build NSIS Setup.exe
+        shell: pwsh
+        working-directory: gallery
+        run: |
+          nsh package --target windows -o out-win
+          $zip = Get-ChildItem out-win -Filter "*.zip" | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path ../dist | Out-Null
+          if ($zip) {
+            Copy-Item $zip.FullName "../dist/nsh-miuix-demo-windows-x64-portable.zip"
+          }
+          $appDir = Get-ChildItem out-win -Directory | Select-Object -First 1
+          $srcDir = if ($appDir) { $appDir.FullName } else { (Resolve-Path "out-win").Path }
+          $exeFile = Get-ChildItem $srcDir -Filter "*.exe" | Select-Object -First 1
+          if (-not $exeFile -and $zip) {
+            Expand-Archive -Path $zip.FullName -DestinationPath "out-win-extracted" -Force
+            $srcDir = (Resolve-Path "out-win-extracted").Path
+            $exeFile = Get-ChildItem $srcDir -Recurse -Filter "*.exe" | Select-Object -First 1
+            if ($exeFile) { $srcDir = $exeFile.DirectoryName }
+          }
+          $exeName = $exeFile.Name
+          @"
+          !include "MUI2.nsh"
+          Name "NSH Miuix Gallery"
+          OutFile "..\dist\nsh-miuix-demo-windows-x64-setup.exe"
+          InstallDir "`$LOCALAPPDATA\Programs\NSH Miuix Gallery"
+          RequestExecutionLevel user
+          !insertmacro MUI_PAGE_DIRECTORY
+          !insertmacro MUI_PAGE_INSTFILES
+          !insertmacro MUI_UNPAGE_CONFIRM
+          !insertmacro MUI_UNPAGE_INSTFILES
+          !insertmacro MUI_LANGUAGE "English"
+          !insertmacro MUI_LANGUAGE "SimpChinese"
+          Section "Install"
+            SetOutPath "`$INSTDIR"
+            File /r "$srcDir\*.*"
+            CreateDirectory "`$SMPROGRAMS\NSH Miuix Gallery"
+            CreateShortcut "`$SMPROGRAMS\NSH Miuix Gallery\NSH Miuix Gallery.lnk" "`$INSTDIR\$exeName"
+            CreateShortcut "`$DESKTOP\NSH Miuix Gallery.lnk" "`$INSTDIR\$exeName"
+            WriteUninstaller "`$INSTDIR\Uninstall.exe"
+          SectionEnd
+          Section "Uninstall"
+            Delete "`$DESKTOP\NSH Miuix Gallery.lnk"
+            RMDir /r "`$SMPROGRAMS\NSH Miuix Gallery"
+            RMDir /r "`$INSTDIR"
+          SectionEnd
+          "@ | Set-Content -Path installer.nsi -Encoding UTF8
+          makensis installer.nsi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-windows-x64
+          path: dist/*
+
+  linux:
+    name: Linux (${{ matrix.arch }} .deb & .rpm)
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install GTK4 / Linux system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev
+
+      - name: Install NSH CLI & Package .deb / .rpm
+        shell: bash
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          export PATH="$HOME/.nsh/bin:$PATH"
+          mkdir -p dist
+          cd gallery
+          nsh package --target linux --format deb -o out-deb
+          nsh package --target linux --format rpm -o out-rpm
+          find out-deb -maxdepth 2 -name "*.deb" -exec cp {} "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.deb" \;
+          find out-deb -maxdepth 2 -name "*.tar.gz" -exec cp {} "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.tar.gz" \;
+          find out-rpm -maxdepth 2 -name "*.rpm" -exec cp {} "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.rpm" \;
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-linux-${{ matrix.arch }}
+          path: dist/*
+
+  apple:
+    name: macOS (.dmg arm64 & x64) + iOS (unsign.ipa)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install NSH CLI & Build macOS DMGs + iOS Unsigned IPA
+        shell: bash
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          export PATH="$HOME/.nsh/bin:$PATH"
+          nsh component add ios
+          mkdir -p dist
+          cd gallery
+
+          # 1. macOS Apple Silicon (.dmg)
+          nsh package --target macos --arch arm64 -o out-macos-arm64
+          APP_ARM=$(find out-macos-arm64 -maxdepth 2 -name "*.app" | head -n 1)
+          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$APP_ARM" -ov -format UDZO "../dist/nsh-miuix-demo-macos-arm64.dmg"
+
+          # 2. macOS Intel x86_64 (.dmg)
+          nsh package --target macos --arch x86_64 -o out-macos-x64
+          APP_X64=$(find out-macos-x64 -maxdepth 2 -name "*.app" | head -n 1)
+          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$APP_X64" -ov -format UDZO "../dist/nsh-miuix-demo-macos-x64.dmg"
+
+          # 3. iOS Unsigned .ipa (for TrollStore / SideStore / LiveContainer)
+          nsh package --target ios -o out-ios
+          IOS_APP=$(find out-ios -maxdepth 2 -name "*.app" | head -n 1)
+          rm -rf "$RUNNER_TEMP/Payload"
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$IOS_APP" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && zip -qry "$GITHUB_WORKSPACE/dist/nsh-miuix-demo-ios-arm64-unsign.ipa" Payload)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-apple
+          path: dist/*
+
+  android:
+    name: Android Universal (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Android NDK & Package APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          NSH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          curl -fsSL https://nsh.dev/install.sh | sh
+          export PATH="$HOME/.nsh/bin:$PATH"
+          nsh component add android
+          mkdir -p dist
+          cd gallery
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.jks
+            nsh package --target android --format apk --abi arm64-v8a,armeabi-v7a,x86_64 --keystore release.jks --key-alias "$ANDROID_KEY_ALIAS" -o out-android
+            rm -f release.jks
+          else
+            nsh package --target android --format apk --abi arm64-v8a,armeabi-v7a,x86_64 -o out-android
+          fi
+          find out-android -maxdepth 2 -name "*.apk" -exec cp {} "../dist/nsh-miuix-demo-android-universal.apk" \;
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-android
+          path: dist/*
+
+  web:
+    name: Web Wasm Static Bundle (.tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Package Web Wasm
+        shell: bash
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          export PATH="$HOME/.nsh/bin:$PATH"
+          nsh component add web
+          mkdir -p dist
+          cd gallery
+          nsh package --target web -o out-web
+          tar -czf ../dist/nsh-miuix-demo-web.tar.gz -C out-web .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-web
+          path: dist/*
+
+  publish:
+    name: Attest Provenance & Publish GitHub Release
+    needs: [windows, linux, apple, android, web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Generate SLSA Build Provenance Attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: "release-assets/*"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          body_path: .github/RELEASE_NOTES_v0.1.0.md
+          generate_release_notes: true
+          files: release-assets/*

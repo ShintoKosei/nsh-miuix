@@ -1,0 +1,5 @@
+.VPNavBar.screen-open,
+.VPNavScreenMenuLink,
+.VPNavScreenMenuGroup {
+  border-bottom: none;
+}
