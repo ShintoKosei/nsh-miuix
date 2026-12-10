@@ -359,7 +359,7 @@ pub fn SearchBar(props: SearchBarProps, cx: Scope<SearchBarEvent>) -> impl IntoE
                     set_expanded(false);
                     true
                 });
-                Children::default()
+                None::<View>
             },
         ))
 }
@@ -655,7 +655,7 @@ pub fn GlassSearchOverlay(
                             cx.emit(GlassSearchOverlayEvent::OpenChange(false));
                             true
                         });
-                        Children::default()
+                        None::<View>
                     },
                 ))
         },

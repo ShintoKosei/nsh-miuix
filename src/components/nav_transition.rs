@@ -865,7 +865,7 @@ pub fn NavStack(props: NavStackProps, cx: Scope<NavStackEvent>) -> impl IntoElem
                                 _ => {}
                             }
                         });
-                        Children::default()
+                        None::<View>
                     },
                 )
             },
