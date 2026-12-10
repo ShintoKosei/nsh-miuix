@@ -2,18 +2,32 @@
 
 Because `nsh-miuix` compiles into a single safe Rust `nshm` native module on **Native Shell (NSH) 0.9**, one codebase packages cleanly for all six official desktop, mobile, and web targets—plus community HarmonyOS builds.
 
-## Supported Targets & Release Artifacts
+## Supported Targets & Release Artifacts (22 Assets)
 
-Every tagged release (`v*`) is transparently built on GitHub Actions with `SHA256SUMS.txt` and SLSA Build Provenance attestations (`actions/attest-build-provenance`):
+Every tagged release (`v*`) is transparently built on GitHub Actions with `SHA256SUMS.txt`, a GPG detached signature (`SHA256SUMS.txt.asc`), and SLSA Build Provenance attestations (`actions/attest-build-provenance`):
 
-| Platform | Native Backend | Artifact Format | Release Filename Pattern |
+| Platform | Native Backend | Artifact Format | Release Filename Pattern (`<tag>` e.g. `v0.1.0`) |
 | :--- | :--- | :--- | :--- |
-| **Windows (`x64`)** | Win32 / Direct2D | NSIS Installer + Portable `.zip` | `nsh-miuix-demo-windows-x64-setup.exe`, `nsh-miuix-demo-windows-x64-portable.zip` |
-| **Linux (`x64`, `arm64`)** | GTK 4 | `.deb`, `.rpm`, `.tar.gz` | `nsh-miuix-demo-linux-{x64,arm64}.{deb,rpm,tar.gz}` |
-| **macOS (`arm64`, `x64`)** | AppKit / Metal | Signed/Unsigned `.dmg` | `nsh-miuix-demo-macos-{arm64,x64}.dmg` |
-| **iOS (`arm64`)** | UIKit | Unsigned `.ipa` (`Payload/*.app`) | `nsh-miuix-demo-ios-arm64-unsign.ipa` |
-| **Android (Universal)** | Android Native (`arm64-v8a`, `armeabi-v7a`, `x86_64`) | Universal `.apk` | `nsh-miuix-demo-android-universal.apk` |
-| **Web (`wasm32`)** | WebAssembly Static Site | Static bundle / `/demo/` | `nsh-miuix-demo-web.tar.gz` |
+| **Android** | Android Native (`arm64-v8a`, `armeabi-v7a`, `x86_64`) | 3 Single-ABI + Universal Release-Signed `.apk` (`CN=NL8526`) | `nsh-miuix-<tag>-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` |
+| **iOS / iPadOS (`arm64`)** | UIKit | Unsigned `.ipa` (`Payload/*.app`) | `nsh-miuix-<tag>-ios-arm64-unsigned.ipa` |
+| **macOS (`aarch64`, `x86_64`)** | AppKit / Metal | `.dmg` (`.app` + `/Applications`) | `nsh-miuix-<tag>-macos-{aarch64,x86_64}.dmg` |
+| **Windows (`x86_64`, `arm64`)** | Win32 / Direct2D | NSIS Installer + Portable `.zip` | `nsh-miuix-<tag>-windows-{x86_64,arm64}-{setup.exe,portable.zip}` |
+| **Linux (`x86_64`, `aarch64`)** | GTK 4 | `.deb`, `.rpm`, `.AppImage`, `.tar.gz` | `nsh-miuix-<tag>-linux-{amd64,arm64}.deb`, `nsh-miuix-<tag>-linux-{x86_64,aarch64}.{rpm,AppImage,tar.gz}` |
+| **Web (`wasm32`)** | WebAssembly Static Site | Flattened `.zip` / live `/demo/` | `nsh-miuix-<tag>-web-dist.zip` |
+| **Checksums & Signature** | SHA-256 + OpenPGP | Digest list + detached `.asc` | `SHA256SUMS.txt`, `SHA256SUMS.txt.asc` |
+
+## Verifying Release Integrity
+
+```sh
+# 1. Verify GPG detached signature of SHA256SUMS.txt
+gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+
+# 2. Verify SHA-256 checksums (Linux / macOS)
+sha256sum -c SHA256SUMS.txt --ignore-missing
+
+# 3. Verify GitHub SLSA Build Provenance Attestation
+gh attestation verify nsh-miuix-<tag>-android-universal.apk --owner ShintoKosei
+```
 
 ## Packaging Commands
 
@@ -22,12 +36,13 @@ Run `nsh package` inside your application directory (e.g. `gallery/`):
 ::: code-group
 
 ```sh [Windows / Linux]
-# Windows (portable directory + zip)
+# Windows (run on x86_64 or Windows 11 ARM64 host for native arch)
 nsh package --target windows -o out-win
 
-# Linux Debian & RPM packages
+# Linux Debian, RPM, and AppImage packages (requires appimagetool on PATH for AppImage)
 nsh package --target linux --format deb -o out-deb
 nsh package --target linux --format rpm -o out-rpm
+nsh package --target linux --format appimage -o out-appimage
 ```
 
 ```sh [macOS / iOS]
@@ -35,19 +50,19 @@ nsh package --target linux --format rpm -o out-rpm
 nsh package --target macos --arch arm64 -o out-macos-arm64
 nsh package --target macos --arch x86_64 -o out-macos-x64
 
-# iOS unsigned .app bundle (zip Payload/*.app into unsign.ipa for TrollStore / SideStore / LiveContainer)
+# iOS unsigned .app bundle (zip Payload/*.app into -unsigned.ipa for TrollStore / SideStore / LiveContainer)
 nsh component add ios
 nsh package --target ios -o out-ios
 ```
 
 ```sh [Android / Web]
-# Android universal APK (add --keystore / --key-alias for signed releases)
+# Android single-ABI or universal APK (add --keystore / --key-alias for signed releases)
 nsh component add android
 nsh package --target android --format apk --abi arm64-v8a,armeabi-v7a,x86_64 -o out-android
 
 # Web Wasm static site (deployed at /demo/ alongside this VitePress site)
 nsh component add web
-nsh package --target web -o ../docs/public/demo
+nsh package --target web -o out-web
 ```
 
 :::

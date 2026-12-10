@@ -1,10 +1,15 @@
-name: Transparent Multi-Platform Demo Release
+name: Transparent Multi-Platform Release
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag (leave blank to derive v<Cargo.toml version>)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -16,12 +21,59 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  meta:
+    name: Resolve Dynamic Release Version
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Derive tag and version dynamically
+        id: resolve
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, tomllib
+
+          ref_type = os.environ.get("GITHUB_REF_TYPE", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "").strip()
+          inp_tag = os.environ.get("INPUT_TAG", "").strip()
+
+          if ref_type == "tag" and ref_name:
+              tag = ref_name
+          elif inp_tag:
+              tag = inp_tag if inp_tag.startswith("v") else f"v{inp_tag}"
+          else:
+              ver = tomllib.loads(pathlib.Path("Cargo.toml").read_text(encoding="utf-8"))["package"]["version"].strip()
+              tag = f"v{ver}"
+
+          version = tag[1:] if tag.startswith("v") else tag
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"version={version}\n")
+          print(f"Resolved dynamic release metadata: tag={tag}, version={version}")
+          PY
+
   windows:
-    name: Windows x64 (.exe Setup + Portable .zip)
-    runs-on: windows-latest
+    name: Windows (${{ matrix.arch }} Setup + Portable)
+    needs: [meta]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x86_64
+          - os: windows-11-arm
+            arch: arm64
     env:
-      LIBCLANG_PATH: C:\Program Files\LLVM\bin
       RUST_MIN_STACK: "268435456"
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+      PKG_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
@@ -30,6 +82,9 @@ jobs:
       - name: Install NSH CLI
         shell: pwsh
         run: |
+          if (Test-Path "C:\Program Files\LLVM\bin") {
+            "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
           irm https://nsh.dev/install.ps1 | iex
           "$HOME\AppData\Local\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
@@ -37,11 +92,17 @@ jobs:
         shell: pwsh
         working-directory: gallery
         run: |
-          nsh package --target windows -o out-win
+          $tag = $env:RELEASE_TAG
+          $ver = $env:RELEASE_VERSION
+          $arch = $env:PKG_ARCH
+          $zipOut = "..\dist\nsh-miuix-$tag-windows-$arch-portable.zip"
+          $exeOut = "..\dist\nsh-miuix-$tag-windows-$arch-setup.exe"
+
+          nsh package --target windows --app-version "$ver" -o out-win
           $zip = Get-ChildItem out-win -Recurse -Filter "*.zip" | Select-Object -First 1
-          New-Item -ItemType Directory -Force -Path ../dist | Out-Null
+          New-Item -ItemType Directory -Force -Path ..\dist | Out-Null
           if ($zip) {
-            Copy-Item $zip.FullName "../dist/nsh-miuix-demo-windows-x64-portable.zip"
+            Copy-Item $zip.FullName $zipOut
           }
           $exeFile = Get-ChildItem out-win -Recurse -Filter "*.exe" | Select-Object -First 1
           if (-not $exeFile -and $zip) {
@@ -56,7 +117,7 @@ jobs:
           @"
           !include "MUI2.nsh"
           Name "NSH Miuix Gallery"
-          OutFile "..\dist\nsh-miuix-demo-windows-x64-setup.exe"
+          OutFile "$exeOut"
           InstallDir "`$LOCALAPPDATA\Programs\NSH Miuix Gallery"
           RequestExecutionLevel user
           !insertmacro MUI_PAGE_DIRECTORY
@@ -88,11 +149,15 @@ jobs:
             }
           }
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            choco install nsis -y --no-progress
-            $env:PATH = "C:\Program Files (x86)\NSIS;$env:PATH"
+            if (Get-Command choco -ErrorAction SilentlyContinue) {
+              choco install nsis -y --no-progress
+            } elseif (Get-Command winget -ErrorAction SilentlyContinue) {
+              winget install -e --id NSIS.NSIS --silent --accept-package-agreements --accept-source-agreements
+            }
+            $env:PATH = "C:\Program Files (x86)\NSIS;C:\Program Files\NSIS;$env:PATH"
           }
           makensis installer.nsi
-          foreach ($f in @("..\dist\nsh-miuix-demo-windows-x64-setup.exe", "..\dist\nsh-miuix-demo-windows-x64-portable.zip")) {
+          foreach ($f in @($exeOut, $zipOut)) {
             if (-not (Test-Path $f) -or (Get-Item $f).Length -le 0) {
               throw "Missing or empty Windows artifact: $f"
             }
@@ -100,70 +165,148 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: demo-windows-x64
+          name: demo-windows-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
   linux:
-    name: Linux (${{ matrix.arch }} .deb & .rpm)
+    name: Linux (${{ matrix.rpm_arch }} .deb/.rpm/.AppImage/.tar.gz)
+    needs: [meta]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            arch: x64
+          - os: ubuntu-24.04
+            deb_arch: amd64
+            rpm_arch: x86_64
           - os: ubuntu-24.04-arm
-            arch: arm64
+            deb_arch: arm64
+            rpm_arch: aarch64
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+      DEB_ARCH: ${{ matrix.deb_arch }}
+      RPM_ARCH: ${{ matrix.rpm_arch }}
+      APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install GTK4 / Linux system packages
+      - name: Install GTK4, packaging tools & appimagetool
+        shell: bash
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config file clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev
+          sudo apt-get install -y build-essential pkg-config file clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev squashfs-tools
+          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
+          sudo curl -fsSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${RPM_ARCH}.AppImage" -o /usr/local/bin/appimagetool
+          sudo chmod +x /usr/local/bin/appimagetool
 
-      - name: Install NSH CLI & Package .deb / .rpm
+      - name: Install NSH CLI & Package .deb / .rpm / .AppImage / .tar.gz
         shell: bash
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           export PATH="$HOME/.nsh/bin:$PATH"
           mkdir -p dist
           cd gallery
-          nsh package --target linux --format deb -o out-deb
-          nsh package --target linux --format rpm -o out-rpm
+          nsh package --target linux --app-version "$RELEASE_VERSION" --format deb -o out-deb
+          nsh package --target linux --app-version "$RELEASE_VERSION" --format rpm -o out-rpm
+          nsh package --target linux --app-version "$RELEASE_VERSION" --format appimage -o out-appimage
+
           DEB_SRC="$(find out-deb -maxdepth 3 -name "*.deb" | head -n 1)"
           TGZ_SRC="$(find out-deb -maxdepth 3 -name "*.tar.gz" | head -n 1)"
           RPM_SRC="$(find out-rpm -maxdepth 3 -name "*.rpm" | head -n 1)"
-          cp "$DEB_SRC" "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.deb"
-          cp "$TGZ_SRC" "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.tar.gz"
-          cp "$RPM_SRC" "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.rpm"
-          for f in \
-            "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.deb" \
-            "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.tar.gz" \
-            "../dist/nsh-miuix-demo-linux-${{ matrix.arch }}.rpm"; do
+          APPIMG_SRC="$(find out-appimage -maxdepth 3 -name "*.AppImage" | head -n 1)"
+
+          DEB_OUT="../dist/nsh-miuix-${RELEASE_TAG}-linux-${DEB_ARCH}.deb"
+          RPM_OUT="../dist/nsh-miuix-${RELEASE_TAG}-linux-${RPM_ARCH}.rpm"
+          APPIMG_OUT="../dist/nsh-miuix-${RELEASE_TAG}-linux-${RPM_ARCH}.AppImage"
+          TGZ_OUT="../dist/nsh-miuix-${RELEASE_TAG}-linux-${RPM_ARCH}.tar.gz"
+
+          cp "$DEB_SRC" "$DEB_OUT"
+          cp "$RPM_SRC" "$RPM_OUT"
+          cp "$APPIMG_SRC" "$APPIMG_OUT"
+          chmod +x "$APPIMG_OUT"
+          cp "$TGZ_SRC" "$TGZ_OUT"
+
+          for f in "$DEB_OUT" "$RPM_OUT" "$APPIMG_OUT" "$TGZ_OUT"; do
             test -s "$f"
           done
+          ls -lh ../dist
 
       - uses: actions/upload-artifact@v7
         with:
-          name: demo-linux-${{ matrix.arch }}
+          name: demo-linux-${{ matrix.rpm_arch }}
           path: dist/*
           if-no-files-found: error
 
-  apple:
-    name: macOS (.dmg arm64 & x64) + iOS (unsign.ipa)
+  macos:
+    name: macOS (${{ matrix.pkg_arch }} .dmg)
+    needs: [meta]
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pkg_arch: aarch64
+            nsh_arch: arm64
+            rust_target: aarch64-apple-darwin
+          - pkg_arch: x86_64
+            nsh_arch: x86_64
+            rust_target: x86_64-apple-darwin
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+      PKG_ARCH: ${{ matrix.pkg_arch }}
+      NSH_ARCH: ${{ matrix.nsh_arch }}
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
+          targets: ${{ matrix.rust_target }}
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install NSH CLI & Build macOS DMGs + iOS Unsigned IPA
+      - name: Install NSH CLI & Package macOS DMG
+        shell: bash
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          export PATH="$HOME/.nsh/bin:$PATH"
+          mkdir -p dist
+          cd gallery
+          nsh package --target macos --arch "$NSH_ARCH" --app-version "$RELEASE_VERSION" -o out-macos
+          APP_BUNDLE="$(find out-macos -maxdepth 3 -name "*.app" | head -n 1)"
+          test -d "$APP_BUNDLE"
+          rm -rf "$RUNNER_TEMP/dmg"
+          mkdir -p "$RUNNER_TEMP/dmg"
+          cp -R "$APP_BUNDLE" "$RUNNER_TEMP/dmg/"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          DMG_OUT="../dist/nsh-miuix-${RELEASE_TAG}-macos-${PKG_ARCH}.dmg"
+          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO "$DMG_OUT"
+          test -s "$DMG_OUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-macos-${{ matrix.pkg_arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  ios:
+    name: iOS (arm64 unsigned .ipa)
+    needs: [meta]
+    runs-on: macos-latest
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install NSH CLI & Package iOS Unsigned IPA
         shell: bash
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
@@ -171,52 +314,29 @@ jobs:
           nsh component add ios
           mkdir -p dist
           cd gallery
-
-          # 1. macOS Apple Silicon (.dmg with .app bundle + Applications link)
-          nsh package --target macos --arch arm64 -o out-macos-arm64
-          APP_ARM=$(find out-macos-arm64 -maxdepth 3 -name "*.app" | head -n 1)
-          test -d "$APP_ARM"
-          rm -rf "$RUNNER_TEMP/dmg-arm64"
-          mkdir -p "$RUNNER_TEMP/dmg-arm64"
-          cp -R "$APP_ARM" "$RUNNER_TEMP/dmg-arm64/"
-          ln -s /Applications "$RUNNER_TEMP/dmg-arm64/Applications"
-          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$RUNNER_TEMP/dmg-arm64" -ov -format UDZO "../dist/nsh-miuix-demo-macos-arm64.dmg"
-
-          # 2. macOS Intel x86_64 (.dmg with .app bundle + Applications link)
-          nsh package --target macos --arch x86_64 -o out-macos-x64
-          APP_X64=$(find out-macos-x64 -maxdepth 3 -name "*.app" | head -n 1)
-          test -d "$APP_X64"
-          rm -rf "$RUNNER_TEMP/dmg-x64"
-          mkdir -p "$RUNNER_TEMP/dmg-x64"
-          cp -R "$APP_X64" "$RUNNER_TEMP/dmg-x64/"
-          ln -s /Applications "$RUNNER_TEMP/dmg-x64/Applications"
-          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$RUNNER_TEMP/dmg-x64" -ov -format UDZO "../dist/nsh-miuix-demo-macos-x64.dmg"
-
-          # 3. iOS Unsigned .ipa (for TrollStore / SideStore / LiveContainer)
-          nsh package --target ios -o out-ios
-          IOS_APP=$(find out-ios -maxdepth 3 -name "*.app" | head -n 1)
+          nsh package --target ios --app-version "$RELEASE_VERSION" -o out-ios
+          IOS_APP="$(find out-ios -maxdepth 3 -name "*.app" | head -n 1)"
           test -d "$IOS_APP"
           rm -rf "$RUNNER_TEMP/Payload"
           mkdir -p "$RUNNER_TEMP/Payload"
           cp -R "$IOS_APP" "$RUNNER_TEMP/Payload/"
-          (cd "$RUNNER_TEMP" && zip -qry "$GITHUB_WORKSPACE/dist/nsh-miuix-demo-ios-arm64-unsign.ipa" Payload)
-
-          for f in \
-            "../dist/nsh-miuix-demo-macos-arm64.dmg" \
-            "../dist/nsh-miuix-demo-macos-x64.dmg" \
-            "$GITHUB_WORKSPACE/dist/nsh-miuix-demo-ios-arm64-unsign.ipa"; do
-            test -s "$f"
-          done
+          IPA_OUT="$GITHUB_WORKSPACE/dist/nsh-miuix-${RELEASE_TAG}-ios-arm64-unsigned.ipa"
+          (cd "$RUNNER_TEMP" && zip -qry "$IPA_OUT" Payload)
+          test -s "$IPA_OUT"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: demo-apple
+          name: demo-ios
           path: dist/*
           if-no-files-found: error
 
   android:
-    name: Android Universal (.apk)
-    runs-on: ubuntu-latest
+    name: Android (3 Single-ABI + Universal Signed APKs)
+    needs: [meta]
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-java@v6
@@ -243,7 +363,7 @@ jobs:
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install Android NDK & Package Signed APK
+      - name: Install Android NDK & Package 4 Signed APKs
         shell: bash
         env:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -262,34 +382,53 @@ jobs:
           nsh component add android
           mkdir -p dist
           cd gallery
-          if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
-            nsh package --target android --format apk --abi arm64-v8a,armeabi-v7a,x86_64 \
-              --keystore "$ANDROID_KEYSTORE_PATH" \
-              --key-alias "$ANDROID_KEY_ALIAS" \
-              -o out-android
-          else
-            nsh package --target android --format apk --abi arm64-v8a,armeabi-v7a,x86_64 -o out-android
-          fi
-          APK_SRC="$(find out-android -maxdepth 3 -name "*.apk" | head -n 1)"
-          if [ -z "$APK_SRC" ]; then
-            echo "Packaged APK not found!" >&2
-            ls -la out-android || true
-            exit 1
-          fi
-          cp "$APK_SRC" "../dist/nsh-miuix-demo-android-universal.apk"
-          test -s "../dist/nsh-miuix-demo-android-universal.apk"
 
-      - name: Verify APK signature with apksigner
+          pkg_apk() {
+            local label="$1"
+            local abis="$2"
+            local outdir="out-android-${label}"
+            rm -rf "$outdir"
+            if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
+              nsh package --target android --format apk --app-version "$RELEASE_VERSION" --abi "$abis" \
+                --keystore "$ANDROID_KEYSTORE_PATH" \
+                --key-alias "$ANDROID_KEY_ALIAS" \
+                -o "$outdir"
+            else
+              nsh package --target android --format apk --app-version "$RELEASE_VERSION" --abi "$abis" -o "$outdir"
+            fi
+            local apk_src
+            apk_src="$(find "$outdir" -maxdepth 3 -name "*.apk" | head -n 1)"
+            if [ -z "$apk_src" ]; then
+              echo "Packaged APK not found for ${label}!" >&2
+              ls -la "$outdir" || true
+              exit 1
+            fi
+            local apk_out="../dist/nsh-miuix-${RELEASE_TAG}-android-${label}.apk"
+            cp "$apk_src" "$apk_out"
+            test -s "$apk_out"
+          }
+
+          # Build universal first so all 3 ABI Rust libraries compile once and warm the target cache
+          pkg_apk "universal" "arm64-v8a,armeabi-v7a,x86_64"
+          pkg_apk "arm64-v8a" "arm64-v8a"
+          pkg_apk "armeabi-v7a" "armeabi-v7a"
+          pkg_apk "x86_64" "x86_64"
+          ls -lh ../dist
+
+      - name: Verify all 4 APK signatures with apksigner
         if: steps.keystore.outputs.has_keystore == 'true'
         shell: bash
         run: |
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs dist/nsh-miuix-demo-android-universal.apk)"
-          echo "$CERT_OUT"
-          if echo "$CERT_OUT" | grep -qi "Android Debug"; then
-            echo "ERROR: APK was signed with debug certificate instead of release keystore!" >&2
-            exit 1
-          fi
+          for apk in dist/nsh-miuix-*-android-*.apk; do
+            echo "=== Verifying $apk ==="
+            CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$apk")"
+            echo "$CERT_OUT"
+            if echo "$CERT_OUT" | grep -qi "Android Debug"; then
+              echo "ERROR: $apk was signed with debug certificate instead of release keystore!" >&2
+              exit 1
+            fi
+          done
 
       - name: Clean up temporary keystore
         if: always()
@@ -299,12 +438,16 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: demo-android
-          path: dist/nsh-miuix-demo-android-universal.apk
+          path: dist/nsh-miuix-*-android-*.apk
           if-no-files-found: error
 
   web:
-    name: Web Wasm Static Bundle (.tar.gz)
-    runs-on: ubuntu-latest
+    name: Web Wasm Static Bundle (.zip)
+    needs: [meta]
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
@@ -312,10 +455,14 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install clang and LLVM (for wasm32 C dependencies)
-        run: sudo apt-get update && sudo apt-get install -y clang llvm libclang-dev
+      - name: Install clang, LLVM & zip (for wasm32 C dependencies)
+        shell: bash
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update
+          sudo apt-get install -y clang llvm libclang-dev zip unzip
 
-      - name: Package Web Wasm
+      - name: Package Web Wasm (.zip)
         shell: bash
         env:
           AR_wasm32_unknown_unknown: llvm-ar
@@ -325,10 +472,13 @@ jobs:
           nsh component add web
           mkdir -p dist
           cd gallery
-          nsh package --target web -o out-web
-          WEB_DIR=$(dirname "$(find out-web -maxdepth 3 -name 'index.html' | head -n 1)")
-          tar -czf ../dist/nsh-miuix-demo-web.tar.gz -C "$WEB_DIR" .
-          test -s ../dist/nsh-miuix-demo-web.tar.gz
+          nsh package --target web --app-version "$RELEASE_VERSION" -o out-web
+          WEB_DIR="$(dirname "$(find out-web -maxdepth 3 -name 'index.html' | head -n 1)")"
+          test -f "$WEB_DIR/index.html"
+          ZIP_OUT="$GITHUB_WORKSPACE/dist/nsh-miuix-${RELEASE_TAG}-web-dist.zip"
+          (cd "$WEB_DIR" && zip -qry "$ZIP_OUT" .)
+          test -s "$ZIP_OUT"
+          unzip -l "$ZIP_OUT" | grep -q "index.html"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -337,24 +487,63 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Attest Provenance & Publish GitHub Release
-    needs: [windows, linux, apple, android, web]
+    name: Checksums, GPG Sign, SLSA Attest & Publish Release
+    needs: [meta, windows, linux, macos, ios, android, web]
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: release
+    env:
+      RELEASE_TAG: ${{ needs.meta.outputs.tag }}
     steps:
       - name: Checkout repository (for CHANGELOG.md)
         uses: actions/checkout@v6
 
-      - name: Download all platform artifacts
+      - name: Download all 20 platform artifacts
         uses: actions/download-artifact@v8
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
-        working-directory: release-assets
-        run: sha256sum * > SHA256SUMS.txt
+      - name: Verify exact 20 platform assets & generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          cd release-assets
+          COUNT="$(find . -maxdepth 1 -type f -name 'nsh-miuix-*' | wc -l)"
+          echo "Found $COUNT release build artifacts:"
+          ls -lh nsh-miuix-*
+          if [ "$COUNT" -ne 20 ]; then
+            echo "ERROR: Expected exactly 20 platform artifacts, found $COUNT!" >&2
+            exit 1
+          fi
+          for f in nsh-miuix-*; do
+            test -s "$f"
+          done
+          LC_ALL=C sha256sum nsh-miuix-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: GPG detach-sign SHA256SUMS.txt -> SHA256SUMS.txt.asc
+        shell: bash
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$GPG_PRIVATE_KEY" ]; then
+            echo "ERROR: GPG_PRIVATE_KEY secret is not configured!" >&2
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          cd release-assets
+          if [ -n "$GPG_PASSPHRASE" ]; then
+            printf '%s' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --detach-sign --armor -o SHA256SUMS.txt.asc SHA256SUMS.txt
+          else
+            gpg --batch --yes --pinentry-mode loopback --passphrase "" --detach-sign --armor -o SHA256SUMS.txt.asc SHA256SUMS.txt
+          fi
+          test -s SHA256SUMS.txt.asc
+          gpg --batch --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+          rm -rf "$GNUPGHOME"
 
       - name: Extract release notes for current tag from CHANGELOG.md
         shell: bash
@@ -362,7 +551,7 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, re
 
-          tag = os.environ.get("GITHUB_REF_NAME", "").strip()
+          tag = os.environ.get("RELEASE_TAG", os.environ.get("GITHUB_REF_NAME", "")).strip()
           text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
           sections = list(re.finditer(r"^## \[([^\]]+)\].*$", text, re.MULTILINE))
           body = None
@@ -378,20 +567,21 @@ jobs:
               body = text[start:end].strip()
           if not body:
               body = f"Release {tag}"
+          body = body.replace("${TAG}", tag)
           out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-body.md"
           out.write_text(body + "\n", encoding="utf-8")
-          print(f"Extracted release notes for {tag or '<latest>'} ({len(body)} chars)")
+          print(f"Extracted release notes for {tag} ({len(body)} chars)")
           PY
 
       - name: Generate SLSA Build Provenance Attestation
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: "release-assets/*"
+          subject-path: "release-assets/nsh-miuix-*"
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release (22 assets)
         uses: softprops/action-gh-release@v3
         with:
+          name: nsh-miuix ${{ needs.meta.outputs.tag }}
           draft: false
           body_path: ${{ runner.temp }}/release-body.md
           generate_release_notes: false

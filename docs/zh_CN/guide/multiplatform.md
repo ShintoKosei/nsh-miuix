@@ -2,18 +2,32 @@
 
 `nsh-miuix` 以单一安全 Rust `nshm` 原生模块运行于 **Native Shell (NSH) 0.9**，同一套业务代码即可透明打包输出全部六大桌面、移动与 Web 目标平台，并兼容社区鸿蒙适配层。
 
-## 支持目标与 Release 产物规范
+## 支持目标与 Release 产物规范（共 22 项标准附件）
 
-每次打入 `v*` 标签后，GitHub Actions 会自动并行构建全平台 Demo 安装包，生成 `SHA256SUMS.txt` 与 SLSA 构建溯源证明（`actions/attest-build-provenance`）：
+每次打入 `v*` 标签后，GitHub Actions 会并行构建全平台安装包，自动生成 `SHA256SUMS.txt`、GPG 分离签名 `SHA256SUMS.txt.asc` 与 SLSA 构建溯源证明（`actions/attest-build-provenance`）：
 
-| 目标平台 | 原生渲染后端 | 产物格式 | Release 产物命名 |
+| 目标平台 | 原生渲染后端 | 产物格式 | Release 产物命名（`<tag>` 如 `v0.1.0`） |
 | :--- | :--- | :--- | :--- |
-| **Windows (`x64`)** | Win32 / Direct2D | NSIS 安装包 + 绿色便携 `.zip` | `nsh-miuix-demo-windows-x64-setup.exe`、`nsh-miuix-demo-windows-x64-portable.zip` |
-| **Linux (`x64`, `arm64`)** | GTK 4 | `.deb`、`.rpm`、`.tar.gz` | `nsh-miuix-demo-linux-{x64,arm64}.{deb,rpm,tar.gz}` |
-| **macOS (`arm64`, `x64`)** | AppKit / Metal | `.dmg` 磁盘镜像 | `nsh-miuix-demo-macos-{arm64,x64}.dmg` |
-| **iOS (`arm64`)** | UIKit | 未签名 `.ipa`（`Payload/*.app` 结构） | `nsh-miuix-demo-ios-arm64-unsign.ipa` |
-| **Android（通用多架构）** | Android Native（`arm64-v8a` / `armeabi-v7a` / `x86_64`） | 通用 `.apk` | `nsh-miuix-demo-android-universal.apk` |
-| **Web (`wasm32`)** | WebAssembly 静态站点 | 静态压缩包 / 在线 `/demo/` | `nsh-miuix-demo-web.tar.gz` |
+| **Android** | Android Native（`arm64-v8a` / `armeabi-v7a` / `x86_64`） | 3 项单架构 + 通用正式签名 `.apk`（`CN=NL8526`） | `nsh-miuix-<tag>-android-{arm64-v8a,armeabi-v7a,x86_64,universal}.apk` |
+| **iOS / iPadOS (`arm64`)** | UIKit | 未签名 `.ipa`（`Payload/*.app` 结构） | `nsh-miuix-<tag>-ios-arm64-unsigned.ipa` |
+| **macOS (`aarch64`, `x86_64`)** | AppKit / Metal | `.dmg`（`.app` + `/Applications`） | `nsh-miuix-<tag>-macos-{aarch64,x86_64}.dmg` |
+| **Windows (`x86_64`, `arm64`)** | Win32 / Direct2D | NSIS 安装包 + 绿色便携 `.zip` | `nsh-miuix-<tag>-windows-{x86_64,arm64}-{setup.exe,portable.zip}` |
+| **Linux (`x86_64`, `aarch64`)** | GTK 4 | `.deb`、`.rpm`、`.AppImage`、`.tar.gz` | `nsh-miuix-<tag>-linux-{amd64,arm64}.deb`、`nsh-miuix-<tag>-linux-{x86_64,aarch64}.{rpm,AppImage,tar.gz}` |
+| **Web (`wasm32`)** | WebAssembly 静态站点 | 平铺 `.zip` / 在线 `/demo/` | `nsh-miuix-<tag>-web-dist.zip` |
+| **校验与签名** | SHA-256 + OpenPGP | 摘要清单 + GPG 分离签名 | `SHA256SUMS.txt`、`SHA256SUMS.txt.asc` |
+
+## 校验 Release 完整性与 GPG 签名
+
+```sh
+# 1. 校验 SHA256SUMS.txt 的 GPG 分离签名
+gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+
+# 2. 校验 SHA-256（Linux / macOS）
+sha256sum -c SHA256SUMS.txt --ignore-missing
+
+# 3. 校验 GitHub SLSA 构建溯源证明
+gh attestation verify nsh-miuix-<tag>-android-universal.apk --owner ShintoKosei
+```
 
 ## 本地打包命令
 
@@ -22,12 +36,13 @@
 ::: code-group
 
 ```sh [Windows / Linux]
-# Windows（生成便携目录与 zip）
+# Windows（分别在 x86_64 或 Windows 11 ARM64 宿主上编译对应原生架构）
 nsh package --target windows -o out-win
 
-# Linux Debian 与 RPM 安装包
+# Linux Debian、RPM 与 AppImage（AppImage 需在 PATH 中安装 appimagetool）
 nsh package --target linux --format deb -o out-deb
 nsh package --target linux --format rpm -o out-rpm
+nsh package --target linux --format appimage -o out-appimage
 ```
 
 ```sh [macOS / iOS]
@@ -35,19 +50,19 @@ nsh package --target linux --format rpm -o out-rpm
 nsh package --target macos --arch arm64 -o out-macos-arm64
 nsh package --target macos --arch x86_64 -o out-macos-x64
 
-# iOS 未签名 .app（打包为 Payload/*.app -> unsign.ipa，支持 TrollStore / SideStore / LiveContainer）
+# iOS 未签名 .app（打包为 Payload/*.app -> -unsigned.ipa，支持 TrollStore / SideStore / LiveContainer）
 nsh component add ios
 nsh package --target ios -o out-ios
 ```
 
 ```sh [Android / Web]
-# Android 通用 APK（正式发布可附加 --keystore / --key-alias）
+# Android 分架构或通用 APK（正式发布附加 --keystore / --key-alias）
 nsh component add android
 nsh package --target android --format apk --abi arm64-v8a,armeabi-v7a,x86_64 -o out-android
 
 # Web Wasm 静态演示站（与本文档同域部署于 /demo/）
 nsh component add web
-nsh package --target web -o ../docs/public/demo
+nsh package --target web -o out-web
 ```
 
 :::
