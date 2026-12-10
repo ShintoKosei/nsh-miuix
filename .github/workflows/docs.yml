@@ -31,9 +31,12 @@ jobs:
       CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Install clang and LLVM (for wasm32 C dependencies)
+        run: sudo apt-get update && sudo apt-get install -y clang llvm libclang-dev
 
       - name: Install Rust stable + wasm32 target
         uses: dtolnay/rust-toolchain@stable
@@ -45,6 +48,8 @@ jobs:
 
       - name: Install NSH CLI & Build Web Wasm Demo into docs/public/demo
         shell: bash
+        env:
+          AR_wasm32_unknown_unknown: llvm-ar
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           export PATH="$HOME/.nsh/bin:$PATH"

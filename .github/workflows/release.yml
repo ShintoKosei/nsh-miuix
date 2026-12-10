@@ -19,8 +19,11 @@ jobs:
   windows:
     name: Windows x64 (.exe Setup + Portable .zip)
     runs-on: windows-latest
+    env:
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+      RUST_MIN_STACK: "268435456"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
@@ -95,14 +98,14 @@ jobs:
           - os: ubuntu-24.04-arm
             arch: arm64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
       - name: Install GTK4 / Linux system packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev
+          sudo apt-get install -y clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev
 
       - name: Install NSH CLI & Package .deb / .rpm
         shell: bash
@@ -126,7 +129,7 @@ jobs:
     name: macOS (.dmg arm64 & x64) + iOS (unsign.ipa)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
@@ -168,7 +171,7 @@ jobs:
     name: Android Universal (.apk)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -211,14 +214,19 @@ jobs:
     name: Web Wasm Static Bundle (.tar.gz)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
 
+      - name: Install clang and LLVM (for wasm32 C dependencies)
+        run: sudo apt-get update && sudo apt-get install -y clang llvm libclang-dev
+
       - name: Package Web Wasm
         shell: bash
+        env:
+          AR_wasm32_unknown_unknown: llvm-ar
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           export PATH="$HOME/.nsh/bin:$PATH"
