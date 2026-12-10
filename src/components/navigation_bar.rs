@@ -68,6 +68,7 @@ nsh_core::static_reactive!(NavigationBarDisplayMode: NavigationBarDisplayMode);
 #[derive(Clone)]
 struct NavItemMeta {
     id: u64,
+    disabled: bool,
     on_select: Rc<dyn Fn()>,
 }
 
@@ -216,15 +217,17 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
     }];
 
     // Single persistent concentric liquid capsule driven by shared `GlassDragPill` (Glass floating only).
+    // Uses GPU compositor `bind_translate_x` + `bind_scale` during flight/drag (zero Taffy relayout per frame!).
     let sliding_pill = view()
         .test_id("glass-nav-bar-indicator")
         .absolute()
         .top(px(3.0))
         .bottom(px(3.0))
-        .left(move || px(drag_pill.pill_x.get()))
+        .left(move || px(drag_pill.layout_x.get()))
         .w(move || px(drag_pill.pill_w.get()))
         .origin_center()
-        .scale(move || drag_pill.pill_scale.get())
+        .bind_translate_x(&drag_pill.pill_tx)
+        .bind_scale(&drag_pill.pill_scale_anim)
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
         .style_when(
@@ -275,16 +278,33 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
             },
         );
 
-    let capsule_ref = element_ref();
+    let bar_w_stored = stored(0.0_f32);
+    let sync_bar_slots = move |w: f32, force_snap: bool| {
+        if !(floating.get_untracked() && glass.get_untracked()) || w <= 20.0 {
+            return;
+        }
+        let items: Vec<(u64, bool)> =
+            items_meta.with(|list| list.iter().map(|m| (m.id, m.disabled)).collect());
+        drag_pill.sync_equal_slots(w, &items, force_snap);
+    };
+    effect(move || {
+        let on = floating.get() && glass.get();
+        if on {
+            let w = bar_w_stored.get();
+            if w > 20.0 {
+                untracked(|| sync_bar_slots(w, true));
+            }
+        }
+    });
+
     let capsule = view()
         .test_id("glass-nav-bar-capsule")
-        .element_ref(&capsule_ref)
-        .on_layout(move |_: &Bounds<Points>| {
-            spawn(async move {
-                if let Some(m) = capsule_ref.measure().await {
-                    drag_pill.set_track_page_x(m.page.x.0);
-                }
-            });
+        .on_layout(move |b: &Bounds<Points>| {
+            let w = b.size.width.0;
+            if w > 20.0 && (bar_w_stored.get() - w).abs() > 0.25 {
+                bar_w_stored.replace(w);
+                sync_bar_slots(w, !drag_pill.dragging.get_untracked());
+            }
         })
         .relative()
         // Original `FloatingNavigationBar` (`floating && !glass`) wraps content so
@@ -300,8 +320,17 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
                 t.length(NAV_BAR_HEIGHT)
             }
         })
-        // Exact `GlassNavigationBar.kt:155-163` (`8dp - 5dp = 3dp` L/R, `3dp` T/B -> uniform concentric 3px on all 4 sides).
-        .px(move || if floating.get() { px(3.0) } else { px(0.0) })
+        // Exact `GlassNavigationBar.kt:155-163`: `content_inset = 8dp` L/R, `3dp` T/B
+        // (indicator overhangs `5dp` each side -> exact concentric `3dp` inset on all 4 sides!).
+        .px(move || {
+            if floating.get() && glass.get() {
+                px(8.0)
+            } else if floating.get() {
+                px(3.0)
+            } else {
+                px(0.0)
+            }
+        })
         .py(move || if floating.get() { px(3.0) } else { px(0.0) })
         .rounded(move || {
             if floating.get() {
@@ -358,13 +387,14 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         )
         .keep_touches(true)
         .on_responder_grant(move |ev: &ResponderEvent| {
-            drag_pill.on_drag_start(ev.page.x.0, ev.gesture.delta.x.0);
+            let start_local_x = ev.location.x.0 - ev.gesture.delta.x.0;
+            drag_pill.on_drag_start_local(start_local_x, ev.gesture.delta.x.0);
         })
         .on_responder_move(move |ev: &ResponderEvent| {
-            drag_pill.on_drag_move(ev.page.x.0);
+            drag_pill.on_drag_move_local(ev.gesture.delta.x.0);
         })
         .on_responder_release(move |ev: &ResponderEvent| {
-            if let Some(dest_id) = drag_pill.on_drag_end(ev.page.x.0, false) {
+            if let Some(dest_id) = drag_pill.on_drag_end_local(ev.gesture.delta.x.0, false) {
                 let cb = items_meta.with(|list| {
                     list.iter()
                         .find(|m| m.id == dest_id)
@@ -376,7 +406,7 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
             }
         })
         .on_responder_terminate(move |ev: &ResponderEvent| {
-            let _ = drag_pill.on_drag_end(ev.page.x.0, true);
+            let _ = drag_pill.on_drag_end_local(ev.gesture.delta.x.0, true);
         })
         .child(sliding_pill)
         .child(props.children)
@@ -575,11 +605,13 @@ pub fn NavigationBarItem(
     let font_size = move || t.length(TEXT_FOOTNOTE2);
     let id = NEXT_NAV_ITEM_ID.fetch_add(1, Ordering::Relaxed);
     let press_ctrl = PressController::indication();
+    let item_x = stored(0.0_f32);
 
     if let Some(c) = ctx {
         c.items_meta.with(|list| {
             list.push(NavItemMeta {
                 id,
+                disabled: disabled.get_untracked(),
                 on_select: Rc::new(move || cx.emit(NavigationBarItemEvent::Press)),
             });
         });
@@ -673,6 +705,7 @@ pub fn NavigationBarItem(
         );
 
     let inner = view()
+        .pointer_events(PointerEvents::None)
         .flex_col()
         .items_center()
         .justify_center()
@@ -691,79 +724,98 @@ pub fn NavigationBarItem(
                 .truncate()
         }));
 
-    press_ctrl.bind(
-        base_button()
-            .disabled(disabled)
-            .selected(selected)
-            .role(Some(AccessibilityRole::Tab))
-            .accessibility_label(move || Some(label.get()))
-            .on_layout(move |b: &Bounds<Points>| {
-                press_ctrl.record_layout(b);
-                if let Some(c) = ctx {
-                    c.drag_pill.upsert_slot(DragSlot {
-                        id,
-                        x: b.origin.x.0,
-                        w: b.size.width.0,
-                        disabled: disabled.get_untracked(),
-                    });
-                }
-            })
-            .on_mouse_enter(move |_: &MouseEvent| {
-                press_ctrl.hover_enter(!disabled.get_untracked() && !is_floating_glass());
-            })
-            .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
-            .on_press_down(move |_: &_| {
-                let enabled = !disabled.get_untracked();
-                if is_floating_glass() {
-                    if enabled && let Some(c) = ctx {
-                        c.drag_pill.on_slot_press_down(id);
-                    }
-                } else {
-                    press_ctrl.down(enabled);
-                }
-            })
-            .on_press_up(move |_: &_| {
-                press_ctrl.up();
-                if let Some(c) = ctx {
-                    c.drag_pill.on_touch_end_without_drag();
-                }
-            })
-            .on_press(move |_: &_| {
-                if let Some(c) = ctx
-                    && (c.drag_pill.dragging.get_untracked() || c.drag_pill.take_drag_claimed())
-                {
-                    return;
-                }
-                cx.emit(NavigationBarItemEvent::Press);
-            })
-            .relative()
-            .style_when(
-                move || !is_floating() || is_floating_glass(),
-                |s| s.flex_1().min_w(px(0.0)),
-            )
-            .h(move || if is_floating() { px(48.0) } else { px(64.0) })
-            .px(move || {
-                if is_floating() && !is_floating_glass() {
-                    px(14.0)
-                } else {
-                    px(4.0)
-                }
-            })
-            .rounded(move || {
-                if is_floating() {
-                    t.length(RADIUS_FULL)
-                } else {
-                    px(0.0)
-                }
-            })
-            .overflow_hidden()
-            .bg(AdaptiveColor::TRANSPARENT)
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .text_color(fg)
-            .bind_opacity(&content_alpha)
-            .child(press_ctrl.indication_overlay())
-            .child(inner),
-    )
+    view()
+        .style_when(
+            move || !is_floating() || is_floating_glass(),
+            |s| s.flex_1().min_w(px(0.0)),
+        )
+        .on_layout(move |b: &Bounds<Points>| {
+            press_ctrl.record_layout(b);
+            item_x.replace(b.origin.x.0);
+            if let Some(c) = ctx
+                && !(c.floating.get_untracked() && c.glass.get_untracked())
+            {
+                c.drag_pill.upsert_slot(DragSlot {
+                    id,
+                    x: b.origin.x.0,
+                    w: b.size.width.0,
+                    disabled: disabled.get_untracked(),
+                });
+            }
+        })
+        .on_touch(move |ev: &nsh_core::TouchEvent| {
+            if ev.phase == nsh_core::TouchPhase::Start
+                && is_floating_glass()
+                && !disabled.get_untracked()
+                && let Some(c) = ctx
+                && let Some(p) = ev.points.first()
+            {
+                c.drag_pill
+                    .on_touch_start(item_x.get() + p.location.x.0, p.page.x.0);
+            }
+        })
+        .child(
+            press_ctrl.bind(
+                base_button()
+                    .disabled(disabled)
+                    .selected(selected)
+                    .role(Some(AccessibilityRole::Tab))
+                    .accessibility_label(move || Some(label.get()))
+                    .on_mouse_enter(move |_: &MouseEvent| {
+                        press_ctrl.hover_enter(!disabled.get_untracked() && !is_floating_glass());
+                    })
+                    .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
+                    .on_press_down(move |_: &_| {
+                        let enabled = !disabled.get_untracked();
+                        if is_floating_glass() {
+                            if enabled && let Some(c) = ctx {
+                                c.drag_pill.on_slot_press_down(id);
+                            }
+                        } else {
+                            press_ctrl.down(enabled);
+                        }
+                    })
+                    .on_press_up(move |_: &_| {
+                        press_ctrl.up();
+                        if let Some(c) = ctx {
+                            c.drag_pill.on_touch_end_without_drag();
+                        }
+                    })
+                    .on_press(move |_: &_| {
+                        if let Some(c) = ctx
+                            && (c.drag_pill.dragging.get_untracked()
+                                || c.drag_pill.take_drag_claimed())
+                        {
+                            return;
+                        }
+                        cx.emit(NavigationBarItemEvent::Press);
+                    })
+                    .relative()
+                    .w_full()
+                    .h(move || if is_floating() { px(48.0) } else { px(64.0) })
+                    .px(move || {
+                        if is_floating() && !is_floating_glass() {
+                            px(14.0)
+                        } else {
+                            px(4.0)
+                        }
+                    })
+                    .rounded(move || {
+                        if is_floating() {
+                            t.length(RADIUS_FULL)
+                        } else {
+                            px(0.0)
+                        }
+                    })
+                    .overflow_hidden()
+                    .bg(AdaptiveColor::TRANSPARENT)
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .text_color(fg)
+                    .bind_opacity(&content_alpha)
+                    .child(press_ctrl.indication_overlay())
+                    .child(inner),
+            ),
+        )
 }

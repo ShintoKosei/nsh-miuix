@@ -203,15 +203,17 @@ describe("nsh-miuix official OS4 gallery", () => {
     expect(app.shows("id:navigation-bar")).toBe(false);
     expect(app.shows("text:Dialog (O)")).toBe(true);
 
-    // Stage 3 — Narrow mobile phone viewport (393x852): floating bottom GlassNavigationBar
+    // Stage 3 — Narrow mobile phone viewport (393x852): while a subpage (`Dialog`) is open,
+    // mobile hides the bottom floating GlassNavigationBar until popping back to a primary tab.
     await app.setViewport(393, 852);
-    await app.waitFor("id:navigation-bar");
     await app.waitFor("id:glass-navigation-rail", { state: "gone" });
     expect(app.shows("text:Dialog (O)")).toBe(true);
+    expect(app.shows("id:navigation-bar")).toBe(false);
 
-    // Pop back to Home on mobile: sidebar toggle is auto-hidden
+    // Pop back to Home on mobile: sidebar toggle is auto-hidden and floating GlassNavigationBar appears
     await app.press("label:Back");
     await app.waitFor("id:subpage-container", { state: "gone" });
+    await app.waitFor("id:navigation-bar");
     expect(app.shows("label:Toggle Sidebar")).toBe(false);
 
     // Navigate via floating GlassNavigationBar on mobile
@@ -424,7 +426,8 @@ describe("nsh-miuix official OS4 gallery", () => {
     const app = await open("./App.tsx", { width: 1280, height: 800, platform: "windows" });
     await app.waitFor("id:glass-navigation-rail");
 
-    // 1. Collapsed GlassNavigationRail (1000x800): concentric 3px insets at first ("Home") & last ("Settings")
+    // 1. Collapsed GlassNavigationRail (1000x800): 44x44 toggle at left=6, top=0 (`GlassNavigationRail.kt:381`),
+    //    items starting at x=50, and concentric 3px top/bottom/right insets for active indicator.
     await app.setViewport(1000, 800);
     await app.waitFor("label:Show Sidebar");
     await app.wait(450);
@@ -436,10 +439,12 @@ describe("nsh-miuix official OS4 gallery", () => {
     const rTop = railFirst.y - railCap.y;
     const rBot = (railCap.y + railCap.height) - (railFirst.y + railFirst.height);
     const rToggleLeft = railToggle.x - railCap.x;
-    const rFirstGap = railFirst.x - (railToggle.x + railToggle.width);
+    const rFirstX = railFirst.x - railCap.x;
     expect(Math.abs(rTop - rBot)).toBeLessThanOrEqual(1.0);
-    expect(Math.abs(rTop - rToggleLeft)).toBeLessThanOrEqual(1.0);
-    expect(Math.abs(rTop - rFirstGap)).toBeLessThanOrEqual(1.0);
+    expect(Math.abs(railToggle.width - 44.0)).toBeLessThanOrEqual(1.0);
+    expect(Math.abs(railToggle.height - 44.0)).toBeLessThanOrEqual(1.0);
+    expect(Math.abs(rToggleLeft - 6.0)).toBeLessThanOrEqual(1.0);
+    expect(Math.abs(rFirstX - 50.0)).toBeLessThanOrEqual(1.5);
 
     await app.press("id:glass-navigation-rail >> label:Settings");
     await app.wait(450);

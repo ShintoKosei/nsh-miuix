@@ -15,7 +15,7 @@ use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
     BgEffectVariant, IconName, ThemeAppearance, bg_effect_surface, button, glass_search_overlay,
     icon_button, nav_stack, navigation_bar, navigation_bar_item, scaffold, scroll_area,
-    scroll_sync, search_bar, theme_scope, top_app_bar,
+    scroll_sync, search_bar, tab, tab_deck, tab_pane, tab_row, theme_scope, top_app_bar,
 };
 use nsh_testing::Headless;
 
@@ -524,5 +524,214 @@ fn nested_nav_stack_and_search_lifo_back_and_predictive_back() {
     assert!(
         app.back().is_err(),
         "After unwinding all layers back to root, Back must release cleanly to platform"
+    );
+}
+
+// =========================================================================
+// 4. TabRow adaptive equal-width vs narrow centered scroll & TabPane transparency
+// =========================================================================
+
+#[component]
+fn TabRowAdaptiveHarness() -> impl IntoElement {
+    let selected = signal(SharedString::from("c1"));
+    let container_w = signal(800.0_f32);
+
+    view()
+        .w_full()
+        .h_full()
+        .p(px(16.0))
+        .gap(px(12.0))
+        .flex_col()
+        .child(
+            view().flex_row().gap(px(8.0)).child(
+                button()
+                    .test_id("shrink-tab-row")
+                    .on_press(move || container_w.set(280.0))
+                    .child(text("Shrink 280")),
+            ),
+        )
+        .child(
+            view().w(move || px(container_w.get())).child(
+                tab_row()
+                    .contour(true)
+                    .value(move || selected.get())
+                    .on_change(move |v: &SharedString| selected.set(v.clone()))
+                    .child(tab().value("c1").child("Tab 1"))
+                    .child(tab().value("c2").child("Tab 2"))
+                    .child(tab().value("c3").child("Tab 3"))
+                    .child(tab().value("c4").child("Tab 4"))
+                    .child(tab().value("c5").child("Tab 5"))
+                    .child(tab().value("c6").child("Tab 6")),
+            ),
+        )
+        .child(
+            view().w(px(320.0)).h(px(32.0)).child(
+                tab_deck()
+                    .active(move || selected.get())
+                    .snap(true)
+                    .child(tab_pane().value("c1").child(text("Embedded A"))),
+            ),
+        )
+        .child(
+            view().w(px(320.0)).h(px(32.0)).child(
+                tab_deck()
+                    .active("root")
+                    .opaque_surface(true)
+                    .snap(true)
+                    .child(tab_pane().value("root").child(text("Opaque Root"))),
+            ),
+        )
+}
+
+#[test]
+fn tab_row_adaptive_equal_width_narrow_centering_and_transparent_tab_pane() {
+    let config = EngineConfig {
+        viewport: Viewport::new(px(900.0), px(500.0)),
+        environment: Environment {
+            os: Os::Windows,
+            color_scheme: ColorScheme::Light,
+            reduce_motion: true,
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<TabRowAdaptiveHarness>())
+    };
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("text:Tab 1").unwrap();
+
+    // 1. Default embedded TabPane is transparent; explicit `opaque_surface` TabPane is opaque
+    let embedded_bg = app
+        .screen()
+        .view_style("id:tab-pane-c1")
+        .unwrap()
+        .unwrap()
+        .background_color;
+    assert!(
+        embedded_bg.is_none(),
+        "Default embedded TabPane must be transparent, got {embedded_bg:?}"
+    );
+    let opaque_bg = app
+        .screen()
+        .view_style("id:tab-pane-root")
+        .unwrap()
+        .unwrap()
+        .background_color;
+    assert!(
+        opaque_bg.is_some(),
+        "TabDeck(opaque_surface=true) TabPane must fill SURFACE background"
+    );
+
+    // 2. Wide 800px track: all 6 Contour tabs equally fill 100% width (> 120px each)
+    let vp_wide = app
+        .screen()
+        .layout("id:tab-row-viewport")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let mut wide_widths = Vec::new();
+    for i in 1..=6 {
+        let b = app
+            .screen()
+            .layout(&format!("text:Tab {i}"))
+            .unwrap()
+            .unwrap()
+            .bounds;
+        // Parent `base_tab` width equals adaptive tab width; verify tab centers span full viewport
+        wide_widths.push(b.origin.x.0);
+    }
+    let step_wide = wide_widths[1] - wide_widths[0];
+    assert!(
+        step_wide > 125.0,
+        "Wide 800px Contour TabRow must expand 6 tabs equally (>120px width + 5px gap), got step={step_wide:.2} (vp_w={:.2})",
+        vp_wide.size.width.0
+    );
+    let track_wide = app
+        .screen()
+        .layout("id:tab-row-track")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    assert!(
+        (track_wide.size.width.0 - vp_wide.size.width.0).abs() <= 2.0,
+        "Wide TabRow track must fill 100% viewport width without overflow: track={:.2} vp={:.2}",
+        track_wide.size.width.0,
+        vp_wide.size.width.0
+    );
+
+    // 3. Narrow 280px track (inner 270px < 6*62 + 5*5 = 397px): tabs clamp at 62px and auto-center on Tab 4
+    app.press("id:shrink-tab-row").unwrap();
+    let _ = app.settle();
+    let vp_narrow = app
+        .screen()
+        .layout("id:tab-row-viewport")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let track_narrow = app
+        .screen()
+        .layout("id:tab-row-track")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    assert!(
+        track_narrow.size.width.0 >= 395.0 && track_narrow.size.width.0 <= 399.0,
+        "Narrow 6-tab Contour track must hold 6*62 + 5*5 = 397px, got {:.2}",
+        track_narrow.size.width.0
+    );
+
+    // Press Tab 4 -> track scrolls automatically so Tab 4 centers inside the 270px viewport
+    app.press("text:Tab 4").unwrap();
+    let _ = app.settle();
+    let track_after_t4 = app
+        .screen()
+        .layout("id:tab-row-track")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let scrolled_x = vp_narrow.origin.x.0 - track_after_t4.origin.x.0;
+    // Expected center scroll for index 3: 3 * 67 + 31 - 270 / 2 = 232 - 135 = 97px
+    assert!(
+        (scrolled_x - 97.0).abs() <= 4.0,
+        "Selecting Tab 4 in narrow TabRow must center it (~97px scroll), got scrolled_x={scrolled_x:.2}"
+    );
+
+    // 4. Horizontal pointer drag rightward past Tab 1 scrolls to 0 and rebounds cleanly from overscroll
+    app.drag(
+        "id:tab-row-viewport",
+        point(px(180.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    let _ = app.settle();
+    let track_after_right = app
+        .screen()
+        .layout("id:tab-row-track")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let scrolled_right = vp_narrow.origin.x.0 - track_after_right.origin.x.0;
+    assert!(
+        scrolled_right.abs() <= 2.0,
+        "Dragging right past Tab 1 must rebound to scroll_x=0, got {scrolled_right:.2}"
+    );
+
+    // Drag leftward past Tab 6 scrolls to max_scroll (~127px) and rebounds cleanly
+    app.drag(
+        "id:tab-row-viewport",
+        point(px(-220.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    let _ = app.settle();
+    let track_after_left = app
+        .screen()
+        .layout("id:tab-row-track")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let scrolled_left = vp_narrow.origin.x.0 - track_after_left.origin.x.0;
+    assert!(
+        (scrolled_left - 127.0).abs() <= 4.0,
+        "Dragging left past Tab 6 must rebound to max_scroll (~127px), got {scrolled_left:.2}"
     );
 }

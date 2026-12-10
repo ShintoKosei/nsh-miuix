@@ -79,6 +79,10 @@ pub struct TopAppBarProps {
     /// Smoothly hides the centered compact title (e.g. when desktop `TopNavigationCapsule` occupies top center).
     #[prop(default)]
     pub hide_title: Prop<bool>,
+    /// Renders a 100% transparent chromeless top bar (omits blur underlay, gradient, and solid
+    /// surface fill while preserving `safe_area` / `overlay_start` alignment and navigation actions).
+    #[prop(default)]
+    pub chromeless: Prop<bool>,
     /// Leading navigation slot (e.g. back button).
     pub navigation: Prop<Option<Slot>>,
     /// Trailing actions slot (e.g. `IconButton`s with `Tooltip` / `DropdownMenu`).
@@ -105,6 +109,8 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
     let glass_prop = props.glass;
     let progressive_blur = props.progressive_blur;
     let hide_title = props.hide_title;
+    let chromeless = props.chromeless;
+    let effective_large = move || large.get() && !chromeless.get();
     let sync = use_context::<ScrollHeaderContext>();
     let scaffold_ctx = use_context::<ScaffoldContentContext>();
     let start_inset = move || scaffold_ctx.map_or(0.0, |c| c.overlay_start.get());
@@ -160,7 +166,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
     let first_scroll = stored(true);
     effect(move || {
         let target = raw_collapse.get();
-        let is_large = large.get();
+        let is_large = effective_large();
         if first_scroll.get() {
             first_scroll.replace(false);
             return;
@@ -203,7 +209,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
 
     // Exact `TopAppBar.kt:728-788` 1/3 mutually exclusive crossing + zero-overlap top-capsule fade.
     let show_small = computed(move || {
-        !hide_title.get() && (!large.get() || settled_collapse.get() >= (1.0_f32 / 3.0_f32))
+        !hide_title.get() && (!effective_large() || settled_collapse.get() >= (1.0_f32 / 3.0_f32))
     });
     let init_small = show_small.get_untracked();
     let small_alpha = animated_value(if init_small { 1.0 } else { 0.0 });
@@ -414,7 +420,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         );
 
     let expanded_height = move || {
-        if !large.get() {
+        if !effective_large() {
             return px(0.0);
         }
         let f = settled_collapse.get();
@@ -437,39 +443,43 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         .justify_center()
         .bind_opacity(&large_alpha)
         .bind_translate_y(&large_ty)
-        .child(when(
-            move || large.get(),
-            move || {
-                view()
-                    .w_full()
-                    .flex_col()
-                    .child(
-                        // Exact `TopAppBar.kt:888-893`: large title is `32sp` `Normal` (`400`).
-                        text(move || large_title.get().unwrap_or_else(|| title.get()))
-                            .text_size(move || t.length(TEXT_TITLE1))
-                            .line_height(move || line_height(t.length(TEXT_TITLE1)))
+        .child(when(effective_large, move || {
+            view()
+                .w_full()
+                .flex_col()
+                .child(
+                    // Exact `TopAppBar.kt:888-893`: large title is `32sp` `Normal` (`400`).
+                    text(move || large_title.get().unwrap_or_else(|| title.get()))
+                        .text_size(move || t.length(TEXT_TITLE1))
+                        .line_height(move || line_height(t.length(TEXT_TITLE1)))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(move || t.color(TOP_APP_BAR_FOREGROUND))
+                        .truncate(),
+                )
+                .child(dynamic(move || {
+                    subtitle.get().filter(|s| !s.is_empty()).map(|sub| {
+                        text(sub)
+                            .text_size(move || t.length(TEXT_BODY2))
+                            .line_height(move || line_height(t.length(TEXT_BODY2)))
                             .font_weight(FontWeight::NORMAL)
-                            .text_color(move || t.color(TOP_APP_BAR_FOREGROUND))
-                            .truncate(),
-                    )
-                    .child(dynamic(move || {
-                        subtitle.get().filter(|s| !s.is_empty()).map(|sub| {
-                            text(sub)
-                                .text_size(move || t.length(TEXT_BODY2))
-                                .line_height(move || line_height(t.length(TEXT_BODY2)))
-                                .font_weight(FontWeight::NORMAL)
-                                .text_color(move || t.color(TOP_APP_BAR_SUBTITLE))
-                                .truncate()
-                        })
-                    }))
-            },
-        ));
+                            .text_color(move || t.color(TOP_APP_BAR_SUBTITLE))
+                            .truncate()
+                    })
+                }))
+        }));
 
     // Decoupled progressive blur (`ProgressiveBlur.kt` `curve = 0.6` + `GlassTopAppBar.kt:529-538`):
     // 1. Bottom stack: 16 zero-gap, zero-overlap pure-transparent slices attenuating ONLY `backdrop_blur`
     //    radius from 28px -> 0px (`max_r * (1 - raw^0.6)`), with zero tint per slice.
     // 2. Top layer: ONE single continuous vertical linear surface gradient (`0.60 -> 0.34 @ 48% -> 0.0`).
     let blur_underlay = dynamic(move || {
+        if chromeless.get() {
+            return view()
+                .absolute()
+                .inset_0()
+                .pointer_events(PointerEvents::None)
+                .into_element();
+        }
         let glass = is_glass();
         let enable_blur = progressive_blur.get();
         if glass && enable_blur {

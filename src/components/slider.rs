@@ -108,20 +108,15 @@ pub fn snap_to_key_points(
     }
 }
 
-/// Picks `slider_settle()` (`spring(0.96, 322)`) on tap jumps, discrete steps, or
-/// magnetic keyPoint capture, and `slider_drag()` (`spring(0.90, 1755)`) for continuous drag.
+/// Unified damped-momentum slider spring (`MotionTokens::slider_settle()`, `spring(0.96, 322)`),
+/// giving continuous, discrete, and magnetic sliders identical smooth momentum tracking.
 pub(crate) fn choose_slider_spring(
-    prev_frac: f32,
-    next_frac: f32,
-    steps: u32,
-    snapped_to_key_point: bool,
+    _prev_frac: f32,
+    _next_frac: f32,
+    _steps: u32,
+    _snapped_to_key_point: bool,
 ) -> Spring {
-    let delta = (next_frac - prev_frac).abs();
-    if steps > 0 || snapped_to_key_point || delta > 0.035 {
-        MotionTokens::slider_settle()
-    } else {
-        MotionTokens::slider_drag()
-    }
+    MotionTokens::slider_settle()
 }
 
 /// The props of [`Slider`].
@@ -256,29 +251,20 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             } else {
                 let s = choose_slider_spring(prev, next, steps.get_untracked(), snapped);
                 let _ = visual_frac.spring(next, s);
-                let delta = (next - prev).abs();
-                let is_glide = snapped || steps.get_untracked() > 0 || delta > 0.08;
-                if !is_glide {
-                    // Continuous drag outside magnet zone: zero-lag 1:1 follow!
-                    frac_driver.stop();
-                    let _ = frac_ch.try_with(|c| c.snap(next));
-                    display_frac.set(next);
-                } else {
-                    let spec = SpringSpec::folme(0.96, 0.35);
-                    let _ = frac_ch.try_with(|c| c.set_target(next, spec));
-                    frac_driver.start(move |dt| {
-                        let Some((v, active)) = frac_ch.try_with(|c| {
-                            let moving = c.step(dt);
-                            (c.value, moving)
-                        }) else {
-                            return false;
-                        };
-                        if !display_frac.try_set(v.clamp(0.0, 1.0)) {
-                            return false;
-                        }
-                        active
-                    });
-                }
+                let spec = SpringSpec::folme(0.96, 0.35);
+                let _ = frac_ch.try_with(|c| c.set_target(next, spec));
+                frac_driver.start(move |dt| {
+                    let Some((v, active)) = frac_ch.try_with(|c| {
+                        let moving = c.step(dt);
+                        (c.value, moving)
+                    }) else {
+                        return false;
+                    };
+                    if !display_frac.try_set(v.clamp(0.0, 1.0)) {
+                        return false;
+                    }
+                    active
+                });
             }
         });
     });
@@ -666,28 +652,20 @@ pub fn VerticalSlider(props: VerticalSliderProps, cx: Scope<SliderEvent>) -> imp
             } else {
                 let s = choose_slider_spring(prev, next, steps.get_untracked(), snapped);
                 let _ = visual_frac.spring(next, s);
-                let delta = (next - prev).abs();
-                let is_glide = snapped || steps.get_untracked() > 0 || delta > 0.08;
-                if !is_glide {
-                    frac_driver.stop();
-                    let _ = frac_ch.try_with(|c| c.snap(next));
-                    display_frac.set(next);
-                } else {
-                    let spec = SpringSpec::folme(0.96, 0.35);
-                    let _ = frac_ch.try_with(|c| c.set_target(next, spec));
-                    frac_driver.start(move |dt| {
-                        let Some((v, active)) = frac_ch.try_with(|c| {
-                            let moving = c.step(dt);
-                            (c.value, moving)
-                        }) else {
-                            return false;
-                        };
-                        if !display_frac.try_set(v.clamp(0.0, 1.0)) {
-                            return false;
-                        }
-                        active
-                    });
-                }
+                let spec = SpringSpec::folme(0.96, 0.35);
+                let _ = frac_ch.try_with(|c| c.set_target(next, spec));
+                frac_driver.start(move |dt| {
+                    let Some((v, active)) = frac_ch.try_with(|c| {
+                        let moving = c.step(dt);
+                        (c.value, moving)
+                    }) else {
+                        return false;
+                    };
+                    if !display_frac.try_set(v.clamp(0.0, 1.0)) {
+                        return false;
+                    }
+                    active
+                });
             }
         });
     });

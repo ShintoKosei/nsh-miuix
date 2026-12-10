@@ -972,6 +972,7 @@ pub enum TabDeckEvent {
 struct TabDeckCtx {
     active: Prop<SharedString>,
     snap: Prop<bool>,
+    opaque_surface: Prop<bool>,
     deck_w: Stored<f32>,
     /// `(value, registration_order, swipeable)`
     orders: Stored<Vec<(SharedString, i32, bool)>>,
@@ -1020,6 +1021,10 @@ pub struct TabDeckProps {
     /// Gesture arbitration mode (`"default"` yields to active vertical scroll; `"crossAxis"` takes over horizontally).
     #[prop(default)]
     pub gesture_mode: Prop<PagerGestureMode>,
+    /// Renders an opaque `SURFACE` fill behind each [`TabPane`] (`false` default: transparent so
+    /// embedded `TabDeck`s blend into `<Card>` backgrounds; enable on full-screen root pagers).
+    #[prop(default)]
+    pub opaque_surface: Prop<bool>,
     /// Child [`TabPane`] views.
     pub children: Prop<Children>,
 }
@@ -1049,6 +1054,7 @@ pub fn TabDeck(props: TabDeckProps, cx: Scope<TabDeckEvent>) -> impl IntoElement
     let ctx = TabDeckCtx {
         active: props.active,
         snap: props.snap,
+        opaque_surface: props.opaque_surface,
         deck_w,
         orders: stored(Vec::new()),
         order_counter: stored(0),
@@ -1482,8 +1488,15 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                 .w_full()
                 .h_full()
                 .flex_col()
-                // Opaque surface fill satisfies Windows 0.9.0 Direct2D `motion_cache` Tier-1 bitmap caching.
-                .bg(move || t.color(SURFACE))
+                // Transparent by default so embedded TabDecks blend into `<Card>` backgrounds;
+                // root pagers opt into `opaqueSurface` for Direct2D `motion_cache` bitmap caching.
+                .bg(move || {
+                    if deck.is_some_and(|d| d.opaque_surface.get()) {
+                        t.color(SURFACE)
+                    } else {
+                        AdaptiveColor::TRANSPARENT
+                    }
+                })
                 .pointer_events(move || {
                     if closing.get() {
                         PointerEvents::None

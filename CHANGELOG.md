@@ -28,6 +28,14 @@ All notable changes to **`nsh-miuix`** will be documented in this file.
   - Registered dynamic `on_back_press` in `GlassSearchOverlay` and expanded `SearchBar` so system back dismisses active search before popping pages.
   - Wired `enablePredictiveBack` across all Gallery `<NavStack>` layers and added `BackHandler` in `gallery/App.tsx` so non-home top-level tabs return to Home first, while Home registers zero listeners so the platform exits cleanly.
 - 🏷️ **Dynamic Gallery Version Display**: `SettingsPage` and `AboutSubpage` now read the app version dynamically via `appInfo().version`.
+- 🧭 **Adaptive `TabRow` / `TabRowWithContour` & Transparent Embedded `TabPane`**:
+  - Implemented upstream `calculateTabWidth` equal-width filling on wide tracks and automatic `min_w` (`76dp` / `62dp`) horizontal overflow scrolling with wheel-centering (`scrollToSelected`), desktop mouse-drag / touch-drag + inertia + `overscroll_damped` rubber-band bounce.
+  - Default `TabPane` background is now transparent (with opt-in `opaqueSurface` for root pagers), eliminating square backdrop boxes inside `<Card>` and wiring bidirectional `TabDeck` drag sync in Gallery.
+- ✨ **1:1 `AboutPage` Scroll Choreography, Mobile Subpage Bar, `GlassNavigationRail` Axis & Unified `Slider` Momentum**:
+  - Added `TopAppBar.chromeless` and rebuilt `AboutSubpage` with fixed fading OS2/OS3 aurora + staged scroll-fade hero (`version -> title -> icon`), full-height scrollable glass cards, and delayed `"About"` title reveal (`>= 0.45`).
+  - Aligned `GlassNavigationRail` (`44×44` toggle with `28dp` icon, collinear `24dp` row icons at `x = 38px`) and `IconButton` defaults (`28dp` in Glass TopAppBar, `24dp` standard).
+  - Hid mobile bottom `NavigationBar` on pushed subpages, eliminated `GlassNavigationBar`/`GlassDragPill` drag stutter & layout thrashing via synchronous local coordinates and GPU compositor transforms, and unified `Slider`/`VerticalSlider`/`RangeSlider` onto continuous `folme(0.96, 0.35)` damped momentum.
+- 🔐 **CI OIDC Trusted Publishing**: Added `rust-lang/crates-io-auth-action@v1` with version matching and `crates.io` idempotency checks to `.github/workflows/release.yml`.
 
 ---
 
@@ -51,6 +59,14 @@ All notable changes to **`nsh-miuix`** will be documented in this file.
   - 为 `GlassSearchOverlay` 与展开态 `SearchBar` 接入动态 `on_back_press`，侧滑返回优先收起搜索框。
   - Gallery 全部 `<NavStack>` 同步绑定 `enablePredictiveBack`，并通过 `BackHandler` 实现非首页一级 Tab 按返回先回首页、在首页无监听交由系统正常退出。
 - 🏷️ **动态版本号展示**：`SettingsPage` 与 `AboutSubpage` 改为通过 `appInfo().version` 动态读取当前应用版本。
+- 🧭 **自适应均分 `TabRow` / `TabRowWithContour` 与透明内嵌 `TabPane`**：
+  - 对齐上游 `calculateTabWidth`，宽屏自动等宽铺满、窄屏自动保持最小宽度（`76dp` / `62dp`）并开启轮盘居中滚动、桌面鼠标左键拖拽/触摸拖拽、惯性滑行与左右边界 `overscroll_damped` 橡皮筋回弹。
+  - `TabPane` 默认背景改为透明（根分页器显式开启 `opaqueSurface`），消除嵌在 `<Card>` 内的方形底色块并补齐 `HomePage` 双向手势联动。
+- ✨ **1:1 `About` 页分层渐隐联动、手机子页隐藏底栏、侧栏/顶栏图标尺寸对齐与 `Slider` 统一阻尼动量**：
+  - 为 `TopAppBar` 新增 `chromeless` 无框透明模式，重做 `AboutSubpage` 分层架构（底层渐隐流光与三段渐隐微缩 Hero、中层全高可上滑卡片、顶栏 `>= 0.45` 延迟淡入 `"About"` 标题与 `>= 0.98` 激活模糊）。
+  - 1:1 对齐 `GlassNavigationRail`（`44×44` 切换热区配 `28dp` 图标、导航行 `24dp` 图标严格共线 `x = 38px`）与 `IconButton` 默认尺寸（Glass 顶栏 `28dp`、常规 `24dp`）。
+  - 手机端进入二级子页时隐藏底部悬浮导航栏；根治 `GlassNavigationBar`/`GlassDragPill` 拖动卡顿（同步局部坐标 + 全程跟手弹簧 + GPU 合成位移零重排）；统一 `Slider`/`VerticalSlider`/`RangeSlider` 连续/分段拖动为柔和 `folme(0.96, 0.35)` 阻尼动量手感。
+- 🔐 **CI OIDC 自动发包**：在 `.github/workflows/release.yml` 的 `publish` 阶段接入 `rust-lang/crates-io-auth-action@v1`、版本一致性校验与 `crates.io` 幂等判断。
 
 ---
 

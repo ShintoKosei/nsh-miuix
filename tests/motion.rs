@@ -3443,9 +3443,12 @@ fn polish7_concentric_capsules_bg_sleep_volume_and_snackbar_exit() {
     let first_gap = rail_ind_first.origin.x.0 - (rail_toggle.origin.x.0 + rail_toggle.size.width.0);
     assert!(
         (rail_top - rail_bot).abs() <= 1.0
-            && (rail_top - toggle_left).abs() <= 1.0
-            && (rail_top - first_gap).abs() <= 1.0,
-        "Collapsed GlassNavigationRail first-item insets must be concentric (<=1px): top={rail_top:.2} bot={rail_bot:.2} toggle_left={toggle_left:.2} gap={first_gap:.2}"
+            && (toggle_left - 6.0).abs() <= 1.0
+            && (rail_toggle.size.width.0 - 44.0).abs() <= 1.0
+            && (rail_toggle.size.height.0 - 44.0).abs() <= 1.0
+            && first_gap.abs() <= 1.0,
+        "Collapsed GlassNavigationRail must match GlassNavigationRail.kt:1287-1292 (44x44 toggle at x=6, first item at x=50): top={rail_top:.2} bot={rail_bot:.2} toggle_left={toggle_left:.2} toggle_size={:?} gap={first_gap:.2}",
+        rail_toggle.size
     );
 
     // Switch to LAST item ("Settings") via uncovered top capsule (shared `tab` signal) and verify right inset on BOTH bars

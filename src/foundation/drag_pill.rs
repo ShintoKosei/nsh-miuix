@@ -1,17 +1,19 @@
 //! Shared dual-edge horizontal liquid drag-scrub engine aligned 1:1 with
 //! `compose-miuix-ui/miuix` `NavigationDragTarget.kt` + `GlassMotion.kt`:
 //! - Independent `left` and `right` `SpringChannel`s with asymmetric lead
-//!   (`folme(0.70, 0.40)`) / trail (`folme(0.75, 0.50)`) physics on tab jumps and
-//!   slot crossings, creating genuine liquid pill stretching.
-//! - Continuous same-slot horizontal drag tracking (`folme(1.0, 0.15)`) with
-//!   velocity-coupled rubber-band tail (`trail = (|dx| * 4).min(60)`), zero
-//!   edge-stop cancellation (displayed bounds are clamped per-frame while springs
-//!   settle organically), and variable slot-width adaptation.
-//! - Press shrink (`0.90`, `folme(0.99, 0.15)` down / `folme(0.99, 0.30)` up).
-//! - Unified across `TabRow (GlassSegmented)`, floating `NavigationBar (glass)`,
-//!   and collapsed `GlassNavigationRail` top capsule.
+//!   (`folme(0.70, 0.40)`) / trail (`folme(0.75, 0.50)`) physics on click tab jumps
+//!   and release settle, creating genuine liquid pill stretching.
+//! - Continuous smooth horizontal drag tracking (`folme(1.0, 0.13)`) across all slot
+//!   boundaries (never switching to slow jump springs mid-drag!) with velocity-coupled
+//!   rubber-band tail (`trail = (|dx| * 4).min(60)`) and synchronous local coordinates.
+//! - Zero-layout-thrash GPU compositor output (`layout_x` frozen during flight while
+//!   `pill_tx` & `pill_scale_anim` drive compositor transforms at 120fps, syncing `layout_x`
+//!   once settled for exact layout bounds).
 
-use nsh_core::prelude::*;
+use nsh_core::{
+    element::{AnimatedValue, animated_value},
+    prelude::*,
+};
 
 use crate::foundation::motion::{FrameDriver, SpringChannel, SpringSpec};
 
@@ -46,8 +48,17 @@ impl DragPillAnim {
 /// Shared reactive controller for dual-edge liquid pill indicators across glass bars.
 #[derive(Clone, Copy)]
 pub(crate) struct GlassDragPill {
+    /// Settled layout X (frozen during motion so Taffy layout stays idle; synced once settled).
+    pub layout_x: Signal<f32>,
+    /// Live GPU compositor translateX relative to `layout_x`.
+    pub pill_tx: AnimatedValue,
+    /// Live GPU compositor press/release scale (`0.90 <-> 1.0`).
+    pub pill_scale_anim: AnimatedValue,
+    /// Direct X signal (dirty-filtered `> 0.15px`) for bars sharing one custom layout node.
     pub pill_x: Signal<f32>,
+    /// Indicator width (dirty-filtered `> 0.5px`; constant across equal-slot NavigationBars).
     pub pill_w: Signal<f32>,
+    /// Direct scale signal (dirty-filtered) for `GlassNavigationRail`.
     pub pill_scale: Signal<f32>,
     pub pressed: Signal<bool>,
     pub dragging: Signal<bool>,
@@ -62,7 +73,7 @@ pub(crate) struct GlassDragPill {
     down_local_x: Stored<f32>,
     down_page_x: Stored<f32>,
     grab_offset: Stored<f32>,
-    last_page_x: Stored<f32>,
+    last_local_x: Stored<f32>,
     cur_slot_idx: Stored<usize>,
     drag_claimed: Stored<bool>,
 }
@@ -70,6 +81,9 @@ pub(crate) struct GlassDragPill {
 impl GlassDragPill {
     pub(crate) fn new() -> Self {
         Self {
+            layout_x: signal(0.0_f32),
+            pill_tx: animated_value(0.0_f32),
+            pill_scale_anim: animated_value(1.0_f32),
             pill_x: signal(0.0_f32),
             pill_w: signal(0.0_f32),
             pill_scale: signal(1.0_f32),
@@ -85,7 +99,7 @@ impl GlassDragPill {
             down_local_x: stored(0.0_f32),
             down_page_x: stored(0.0_f32),
             grab_offset: stored(0.0_f32),
-            last_page_x: stored(0.0_f32),
+            last_local_x: stored(0.0_f32),
             cur_slot_idx: stored(0),
             drag_claimed: stored(false),
         }
@@ -102,13 +116,36 @@ impl GlassDragPill {
         });
         if !self.dragging.get_untracked() && self.settled_id.get() == Some(slot.id) && slot.w > 1.0
         {
-            // Snap cleanly on container resize (e.g. search button expanding/contracting the bar)
-            // when no tab-switch spring is in flight so the pill stays glued 1:1 with zero lag.
             let snap_resize = self
                 .anim
                 .with(|a| !a.initialized || (!a.left.active && !a.right.active));
             self.sync_settled_slot(slot.id, snap_resize);
         }
+    }
+
+    /// Computes exact equal-width `GlassNavigationBar.kt:443-496` slots synchronously from
+    /// measured `bar_w` (`content_inset = 8dp`, `overhang = 5dp` -> concentric `3dp` left/right).
+    pub(crate) fn sync_equal_slots(self, bar_w: f32, items: &[(u64, bool)], force_snap: bool) {
+        let n = items.len();
+        if n == 0 || bar_w <= 20.0 {
+            return;
+        }
+        let content_inset = 8.0_f32;
+        let overhang = 5.0_f32;
+        let slot_w = ((bar_w - content_inset * 2.0) / (n as f32)).max(16.0);
+        let chip_w = slot_w + overhang * 2.0;
+        let min_left = content_inset - overhang; // 3.0px concentric inset
+        let next_slots: Vec<DragSlot> = items
+            .iter()
+            .enumerate()
+            .map(|(i, &(id, disabled))| DragSlot {
+                id,
+                x: min_left + (i as f32) * slot_w,
+                w: chip_w,
+                disabled,
+            })
+            .collect();
+        self.update_slot_geometry(next_slots, None, force_snap);
     }
 
     /// Updates slot coordinates on layout/resize without interrupting an active liquid pill flight.
@@ -176,7 +213,7 @@ impl GlassDragPill {
             a.right.snap(r);
             a.initialized = true;
         });
-        self.publish_frame();
+        self.publish_frame(false);
     }
 
     /// Re-springs back to the currently settled slot after an external pager drag cancels.
@@ -221,13 +258,12 @@ impl GlassDragPill {
 
     fn slot_at_x(self, x: f32) -> Option<(usize, DragSlot)> {
         self.slots.with(|list| {
+            // Use nearest slot center so overlapping overhang regions (`+5dp` each side) partition
+            // hit zones cleanly at exact equal slot midpoints (`GlassNavigationBar.kt:445`).
             let mut best: Option<(usize, f32)> = None;
             for (i, s) in list.iter().enumerate() {
                 if s.w <= 0.5 {
                     continue;
-                }
-                if x >= s.x && x <= s.x + s.w {
-                    return Some((i, *s));
                 }
                 let dist = (x - (s.x + s.w * 0.5)).abs();
                 if best.is_none_or(|(_, d)| dist < d) {
@@ -247,19 +283,21 @@ impl GlassDragPill {
         let should_snap = force_snap || reduce_motion() || !self.anim.with(|a| a.initialized);
 
         if should_snap {
+            self.driver.stop();
             self.anim.with(|a| {
                 a.left.snap(target_l);
                 a.right.snap(target_r);
                 a.initialized = true;
             });
-            self.publish_frame();
+            self.publish_frame(true);
         } else {
             self.set_dual_edge_targets(target_l, target_r, false);
             self.run_loop();
         }
     }
 
-    /// Drives left & right edges with asymmetric lead/trail springs (`GlassMotion.kt`).
+    /// Drives left & right edges: tight responsive `folme(1.0, 0.13)` while actively dragging,
+    /// or asymmetric lead (`0.70, 0.40`) / trail (`0.75, 0.50`) liquid jump on tap / release settle.
     fn set_dual_edge_targets(self, target_l: f32, target_r: f32, fast_follow: bool) {
         self.anim.with(|a| {
             if !a.initialized {
@@ -269,7 +307,7 @@ impl GlassDragPill {
                 return;
             }
             if fast_follow {
-                let spec = SpringSpec::folme(1.0, 0.15);
+                let spec = SpringSpec::folme(1.0, 0.13);
                 a.left.set_target(target_l, spec);
                 a.right.set_target(target_r, spec);
             } else {
@@ -292,7 +330,7 @@ impl GlassDragPill {
         self.drag_claimed.replace(false);
         self.down_local_x.replace(local_x);
         self.down_page_x.replace(page_x);
-        self.last_page_x.replace(page_x);
+        self.last_local_x.replace(local_x);
 
         if let Some((idx, slot)) = self.slot_at_x(local_x) {
             if slot.disabled {
@@ -330,19 +368,23 @@ impl GlassDragPill {
         self.animate_scale(1.0, SpringSpec::folme(0.99, 0.30));
     }
 
-    /// Starts a claimed horizontal drag-scrub session using exact window `page_x - track_page_x`,
-    /// completely immune to child-target `TouchPoint.location` / `ResponderEvent.location` bubbling.
-    pub(crate) fn on_drag_start(self, page_x: f32, delta_x: f32) -> bool {
+    /// Starts a horizontal drag-scrub session using exact synchronous capsule-local coordinates.
+    /// Prefers `down_local_x` recorded by child `TouchPhase::Start` (`slot_x + p.location.x`),
+    /// because parent `ResponderEvent.location` stays relative to the original child hit target.
+    pub(crate) fn on_drag_start_local(self, fallback_start_local_x: f32, delta_x: f32) -> bool {
         let (min_x, max_r) = self.track_bounds();
         if max_r <= min_x + 1.0 {
             return false;
         }
-        let start_page_x = page_x - delta_x;
-        let start_local_x = start_page_x - self.track_page_x.get();
+        let start_local_x = if self.down_valid.get() {
+            self.down_local_x.get()
+        } else {
+            fallback_start_local_x
+        };
+        let cur_x = start_local_x + delta_x;
         self.down_valid.replace(true);
         self.down_local_x.replace(start_local_x);
-        self.down_page_x.replace(start_page_x);
-        self.last_page_x.replace(page_x);
+        self.last_local_x.replace(cur_x);
 
         let settled = self
             .settled_id
@@ -353,7 +395,7 @@ impl GlassDragPill {
             return false;
         };
 
-        // Latch grabOffset relative to whichever slot was touched down (`NavigationDragTarget.kt`).
+        // Lock grab offset relative to the touched slot (`GlassNavigationBar.kt:491`).
         let grab = if let Some((_, touched)) = self.slot_at_x(start_local_x) {
             (start_local_x - touched.x).clamp(0.0, touched.w.max(1.0))
         } else {
@@ -366,22 +408,46 @@ impl GlassDragPill {
         self.pressed.set(true);
         self.animate_scale(0.90, SpringSpec::folme(0.99, 0.15));
 
-        self.apply_drag_position(page_x, 0.0);
+        self.apply_drag_local(cur_x, 0.0);
         true
     }
 
-    pub(crate) fn on_drag_move(self, page_x: f32) {
+    pub(crate) fn on_drag_move_local(self, delta_x: f32) {
         if !self.dragging.get_untracked() {
             return;
         }
-        let dx = page_x - self.last_page_x.get();
-        self.last_page_x.replace(page_x);
-        // Guard against `nsh-core` firing `on_responder_move` on the same frame as grant (`dx == 0`).
-        self.apply_drag_position(page_x, dx);
+        let cur_x = self.down_local_x.get() + delta_x;
+        let dx = cur_x - self.last_local_x.get();
+        self.last_local_x.replace(cur_x);
+        self.apply_drag_local(cur_x, dx);
     }
 
-    fn apply_drag_position(self, page_x: f32, dx: f32) {
-        let cur_x = self.down_local_x.get() + (page_x - self.down_page_x.get());
+    pub(crate) fn on_drag_end_local(self, delta_x: f32, cancelled: bool) -> Option<u64> {
+        let cur_x = self.down_local_x.get() + delta_x;
+        self.finish_drag_local(cur_x, cancelled)
+    }
+
+    /// Starts a horizontal drag-scrub session from window `page_x - track_page_x`
+    /// (used by `GlassNavigationRail` whose `panel_x` is known synchronously).
+    pub(crate) fn on_drag_start(self, page_x: f32, delta_x: f32) -> bool {
+        let start_page_x = page_x - delta_x;
+        let start_local_x = start_page_x - self.track_page_x.get();
+        self.down_valid.replace(false);
+        self.down_page_x.replace(start_page_x);
+        self.on_drag_start_local(start_local_x, delta_x)
+    }
+
+    pub(crate) fn on_drag_move(self, page_x: f32) {
+        let delta_x = page_x - self.down_page_x.get();
+        self.on_drag_move_local(delta_x);
+    }
+
+    pub(crate) fn on_drag_end(self, page_x: f32, cancelled: bool) -> Option<u64> {
+        let delta_x = page_x - self.down_page_x.get();
+        self.on_drag_end_local(delta_x, cancelled)
+    }
+
+    fn apply_drag_local(self, cur_x: f32, dx: f32) {
         let (min_x, max_r) = self.track_bounds();
         if max_r <= min_x + 1.0 {
             return;
@@ -389,12 +455,11 @@ impl GlassDragPill {
         let Some((next_idx, next_slot)) = self.slot_at_x(cur_x) else {
             return;
         };
-        let prev_idx = self.cur_slot_idx.get();
-        let changed_slot = next_idx != prev_idx;
         self.cur_slot_idx.replace(next_idx);
-        self.active_drag_idx.set(Some(next_idx));
+        if self.active_drag_idx.get_untracked() != Some(next_idx) {
+            self.active_drag_idx.set(Some(next_idx));
+        }
 
-        // Variable slot-width adaptation (`navigationDragWidth`): use hovered slot width clamped to track.
         let pill_w = next_slot.w.min(max_r - min_x).max(16.0);
         let grab = self.grab_offset.get().clamp(0.0, pill_w);
         let max_left = (max_r - pill_w).max(min_x);
@@ -422,19 +487,19 @@ impl GlassDragPill {
                 a.right.snap(chip_r);
                 a.initialized = true;
             });
-            self.publish_frame();
+            self.publish_frame(false);
         } else {
-            self.set_dual_edge_targets(target_l, target_r, !changed_slot);
+            // Keep fast responsive tracking continuously while dragging — NEVER drop back to
+            // slow 0.40s/0.50s tab-jump springs mid-drag across icon boundaries!
+            self.set_dual_edge_targets(target_l, target_r, true);
             self.run_loop();
         }
     }
 
-    /// Finishes the drag-scrub gesture. Returns the committed enabled slot `id` (if any).
-    pub(crate) fn on_drag_end(self, page_x: f32, cancelled: bool) -> Option<u64> {
+    fn finish_drag_local(self, cur_x: f32, cancelled: bool) -> Option<u64> {
         if !self.dragging.get_untracked() {
             return None;
         }
-        let cur_x = self.down_local_x.get() + (page_x - self.down_page_x.get());
         self.dragging.set(false);
         self.down_valid.replace(false);
         self.pressed.set(false);
@@ -465,19 +530,18 @@ impl GlassDragPill {
         if reduce_motion() {
             self.anim.with(|a| a.scale.snap(target));
             self.pill_scale.set(target);
+            self.pill_scale_anim.set(target);
         } else {
             self.anim.with(|a| a.scale.set_target(target, spec));
             self.run_loop();
         }
     }
 
-    fn publish_frame(self) {
+    fn publish_frame(self, settled: bool) {
         let (min_x, max_r) = self.track_bounds();
         let (raw_l, raw_r, sc) = self
             .anim
             .with(|a| (a.left.value, a.right.value, a.scale.value));
-        // Clamp rendered edges per-frame without cancelling spring velocity so overshoot
-        // energy settles organically without ever clipping past the outer capsule border!
         let (disp_l, disp_w) = if max_r > min_x + 1.0 {
             let l = raw_l.clamp(min_x, (max_r - 16.0).max(min_x));
             let r = raw_r.clamp((l + 16.0).min(max_r), max_r);
@@ -485,9 +549,31 @@ impl GlassDragPill {
         } else {
             (raw_l, (raw_r - raw_l).max(0.0))
         };
-        self.pill_x.set(disp_l);
-        self.pill_w.set(disp_w);
-        self.pill_scale.set(sc.clamp(0.84, 1.08));
+        let clamped_sc = sc.clamp(0.84, 1.08);
+
+        if settled {
+            if (self.layout_x.get_untracked() - disp_l).abs() > 0.15 {
+                self.layout_x.set(disp_l);
+            }
+            self.pill_tx.set(0.0);
+        } else {
+            let base_x = self.layout_x.get_untracked();
+            self.pill_tx.set(disp_l - base_x);
+        }
+
+        if (self.pill_x.get_untracked() - disp_l).abs() > 0.15 {
+            self.pill_x.set(disp_l);
+        }
+        let prev_w = self.pill_w.get_untracked();
+        if prev_w < 1.0 || (prev_w - disp_w).abs() > 0.5 || settled {
+            if (prev_w - disp_w).abs() > 0.15 {
+                self.pill_w.set(disp_w);
+            }
+        }
+        self.pill_scale_anim.set(clamped_sc);
+        if (self.pill_scale.get_untracked() - clamped_sc).abs() > 0.002 {
+            self.pill_scale.set(clamped_sc);
+        }
     }
 
     fn run_loop(self) {
@@ -499,7 +585,8 @@ impl GlassDragPill {
                 m |= a.scale.step(dt);
                 m
             });
-            self.publish_frame();
+            let settled = !moving && !self.dragging.get_untracked();
+            self.publish_frame(settled);
             moving
         });
     }

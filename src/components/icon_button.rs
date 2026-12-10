@@ -40,6 +40,8 @@ pub struct IconButtonProps {
     /// Control size (`"xs"`, `"sm"`, `"md"`, or `"lg"`).
     #[prop(default)]
     pub size: Prop<Size>,
+    /// Optional explicit icon glyph size in logical points (scaled by `Theme::scale_factor`).
+    pub icon_size: Prop<Option<f32>>,
     /// Disables presses and dims the icon.
     #[prop(default)]
     pub disabled: Prop<bool>,
@@ -65,6 +67,7 @@ pub enum IconButtonEvent {
 pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl IntoElement {
     provide_text_color();
     let size = props.size;
+    let icon_size_prop = props.icon_size;
     provide_icon_size(move || size.get());
     let t = theme();
     let disabled = props.disabled;
@@ -198,7 +201,19 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
                     icon_view(
                         t,
                         move || name.clone(),
-                        move || t.length(icon_size_token(size.get())),
+                        move || {
+                            if let Some(custom) = icon_size_prop.get() {
+                                px(custom * t.scale_factor())
+                            } else if size.get() == Size::Md {
+                                if is_topbar_glass() {
+                                    px(28.0 * t.scale_factor())
+                                } else {
+                                    px(24.0 * t.scale_factor())
+                                }
+                            } else {
+                                t.length(icon_size_token(size.get()))
+                            }
+                        },
                     )
                 })
             }))

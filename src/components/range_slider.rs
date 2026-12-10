@@ -342,8 +342,8 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
             let _ = e_ch.try_with(|c| c.snap(ne));
             return;
         }
-        let ps = last_s.get();
-        let pe = last_e.get();
+        let _ps = last_s.get();
+        let _pe = last_e.get();
         last_s.replace(ns);
         last_e.replace(ne);
         let laid_out = track_w_sig.get_untracked() > 1.0;
@@ -355,40 +355,30 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
                 display_s.set(ns);
                 display_e.set(ne);
             } else {
-                let glide =
-                    steps.get_untracked() > 0 || (ns - ps).abs() > 0.08 || (ne - pe).abs() > 0.08;
-                if !glide {
-                    range_driver.stop();
-                    let _ = s_ch.try_with(|c| c.snap(ns));
-                    let _ = e_ch.try_with(|c| c.snap(ne));
-                    display_s.set(ns);
-                    display_e.set(ne);
-                } else {
-                    let spec = SpringSpec::folme(0.96, 0.35);
-                    let _ = s_ch.try_with(|c| c.set_target(ns, spec));
-                    let _ = e_ch.try_with(|c| c.set_target(ne, spec));
-                    range_driver.start(move |dt| {
-                        let Some((sv, sa)) = s_ch.try_with(|c| {
-                            let m = c.step(dt);
-                            (c.value, m)
-                        }) else {
-                            return false;
-                        };
-                        let Some((ev, ea)) = e_ch.try_with(|c| {
-                            let m = c.step(dt);
-                            (c.value, m)
-                        }) else {
-                            return false;
-                        };
-                        if !display_s.try_set(sv.clamp(0.0, 1.0)) {
-                            return false;
-                        }
-                        if !display_e.try_set(ev.clamp(0.0, 1.0)) {
-                            return false;
-                        }
-                        sa || ea
-                    });
-                }
+                let spec = SpringSpec::folme(0.96, 0.35);
+                let _ = s_ch.try_with(|c| c.set_target(ns, spec));
+                let _ = e_ch.try_with(|c| c.set_target(ne, spec));
+                range_driver.start(move |dt| {
+                    let Some((sv, sa)) = s_ch.try_with(|c| {
+                        let m = c.step(dt);
+                        (c.value, m)
+                    }) else {
+                        return false;
+                    };
+                    let Some((ev, ea)) = e_ch.try_with(|c| {
+                        let m = c.step(dt);
+                        (c.value, m)
+                    }) else {
+                        return false;
+                    };
+                    if !display_s.try_set(sv.clamp(0.0, 1.0)) {
+                        return false;
+                    }
+                    if !display_e.try_set(ev.clamp(0.0, 1.0)) {
+                        return false;
+                    }
+                    sa || ea
+                });
             }
         });
     });

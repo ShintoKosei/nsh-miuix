@@ -390,7 +390,6 @@ export function HomePage(props: { state: GalleryState }) {
             <View class="w-full flex-col gap-[12px]">
               <TabRow
                 contour={true}
-                scrollable={true}
                 value={contourTab()}
                 onChange={(e) => contourTab.set(e.value)}
               >
@@ -401,11 +400,15 @@ export function HomePage(props: { state: GalleryState }) {
                 <Tab value="c5">Tab 5</Tab>
                 <Tab value="c6">Tab 6</Tab>
               </TabRow>
-              <View class="w-full h-[44px] overflow-hidden">
-                <TabDeck active={contourTab()} snap={false}>
+              <View class="w-full h-[24px] overflow-hidden">
+                <TabDeck
+                  active={contourTab()}
+                  snap={false}
+                  onChange={(e) => contourTab.set(e.value)}
+                >
                   {(["c1", "c2", "c3", "c4", "c5", "c6"] as const).map((cid, idx) => (
                     <TabPane value={cid}>
-                      <View class="w-full h-full py-[10px] items-start justify-center">
+                      <View class="w-full h-full items-start justify-center">
                         <MiuixText textType="body1">
                           {`Content of Tab ${idx + 1}`}
                         </MiuixText>

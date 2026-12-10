@@ -871,7 +871,8 @@ fn rail_row_rect(sx: f32, sw: f32, i: usize, exp_w: f32, f: f32) -> (f32, f32, f
     let fc2 = fc * fc;
     let f_w = fc2 * fc2;
     let f_x = if i == 0 {
-        f_w * fc
+        let late = ((fc - 0.60) / 0.40).clamp(0.0, 1.0);
+        late * late
     } else {
         fc * (0.45 + 0.55 * fc)
     };
@@ -891,9 +892,9 @@ fn compute_collapsed_slots(
     vw: f32,
     scale: f32,
 ) -> (f32, Vec<(f32, f32)>) {
-    // Exact `GlassNavigationRail.kt:1274-1292`: 3px concentric top/bottom/left(toggle)/right insets.
-    // Toggle occupies `[3..41]` (`38x38`), followed by `3px` concentric gap -> first item starts at `44px`.
-    let lead_pad = 44.0_f32;
+    // Exact `GlassNavigationRail.kt:1287-1292`: `RailCollapsedToggleBoxStart = 6dp`,
+    // `RailToggleBoxSize = 44dp` -> first item starts at `50px` (`6 + 44`), trailing `3dp`.
+    let lead_pad = 50.0_f32;
     let trail_pad = 3.0_f32;
     let s = scale.clamp(0.75, 1.3);
     let mut raw: Vec<f32> = items
@@ -1575,11 +1576,11 @@ pub fn GlassNavigationRail(
                         .absolute()
                         .left(move || {
                             let m = morph_sig.get();
-                            px(rail_lerp(3.0, 14.0, m * m))
+                            px(rail_lerp(6.0, 16.0, m * m))
                         })
-                        .top(move || px(rail_lerp(3.0, 14.0, morph_sig.get())))
-                        .w(px(38.0))
-                        .h(px(38.0))
+                        .top(move || px(rail_lerp(0.0, 12.0, morph_sig.get())))
+                        .w(px(44.0))
+                        .h(px(44.0))
                         .rounded_full()
                         .overflow_hidden()
                         .items_center()
@@ -1610,7 +1611,7 @@ pub fn GlassNavigationRail(
                                 .child(icon_view(
                                     t,
                                     || IconName::new_static("TopNavigation"),
-                                    || px(22.0),
+                                    move || px(28.0 * t.scale_factor()),
                                 )),
                         )
                         .child(
@@ -1621,7 +1622,11 @@ pub fn GlassNavigationRail(
                                 .justify_center()
                                 .pointer_events(PointerEvents::None)
                                 .opacity(move || 1.0 - toggle_sig.get())
-                                .child(icon_view(t, || IconName::SidebarExpand, || px(22.0))),
+                                .child(icon_view(
+                                    t,
+                                    || IconName::SidebarExpand,
+                                    move || px(28.0 * t.scale_factor()),
+                                )),
                         ),
                 );
 
@@ -1733,19 +1738,20 @@ pub fn GlassNavigationRail(
                                     }
                                 })
                                 .child(row_press.indication_overlay())
-                                // Leading icon sits at fixed `left = 14px` (NEVER clipped to a sliver by
-                                // `row_btn.overflow_hidden()` at `x = 0`!) and fades in strictly as the
-                                // label clears `x = 42..54px` (`14 + 28 = 42`), guaranteeing zero sliver & zero overlap.
+                                // Leading 24dp icon sits at `left = 14px` so its expanded center axis
+                                // (`12 + 14 + 12 = 38px`) is strictly collinear with the `44x44`
+                                // top-left toggle (`16 + 22 = 38px`, `GlassNavigationRail.kt:1268-1291`).
                                 .child(item_icon.map(move |ic| {
                                     view()
                                         .absolute()
                                         .left(px(14.0))
                                         .top(move || {
                                             let h = 38.0 + 4.0 * row_sig.get().clamp(0.0, 1.0);
-                                            px((h - 28.0) * 0.5)
+                                            let sz = 24.0 * t.scale_factor();
+                                            px((h - sz) * 0.5)
                                         })
-                                        .w(px(28.0))
-                                        .h(px(28.0))
+                                        .w(move || px(24.0 * t.scale_factor()))
+                                        .h(move || px(24.0 * t.scale_factor()))
                                         .items_center()
                                         .justify_center()
                                         .pointer_events(PointerEvents::None)
@@ -1763,10 +1769,14 @@ pub fn GlassNavigationRail(
                                             };
                                             let col_lbl_x = ((sw - (lw + b_add)) * 0.5).max(4.0);
                                             let lbl_x = rail_lerp(col_lbl_x, 54.0, f_w);
-                                            let room_gate = ((lbl_x - 42.0) / 12.0).clamp(0.0, 1.0);
+                                            let room_gate = ((lbl_x - 38.0) / 12.0).clamp(0.0, 1.0);
                                             icon_alpha_sig.get() * room_gate
                                         })
-                                        .child(icon_view(t, move || ic.clone(), || px(28.0)))
+                                        .child(icon_view(
+                                            t,
+                                            move || ic.clone(),
+                                            move || px(24.0 * t.scale_factor()),
+                                        ))
                                 }))
                                 // Label (ALWAYS opacity 1.0, smoothly slides from slot center -> left 54px on `f_w`)
                                 .child(
@@ -1845,9 +1855,9 @@ pub fn GlassNavigationRail(
                                                     .max(4.0);
                                                 let col_bx = col_lbl_x + lw + 4.0;
                                                 let exp_bx = if is_dot_badge {
-                                                    14.0 + 22.0
+                                                    14.0 + 19.0
                                                 } else {
-                                                    14.0 + 16.0
+                                                    14.0 + 14.0
                                                 };
                                                 px(rail_lerp(col_bx, exp_bx, f_w))
                                             })
@@ -1859,7 +1869,7 @@ pub fn GlassNavigationRail(
                                                 let f_w =
                                                     rail_row_rect(sx, sw, i, ew, row_sig.get()).4;
                                                 let col_by = (38.0 - badge_est_h) * 0.5;
-                                                let exp_by = if is_dot_badge { 7.0 } else { 5.0 };
+                                                let exp_by = if is_dot_badge { 8.0 } else { 6.0 };
                                                 px(rail_lerp(col_by, exp_by, f_w))
                                             })
                                             .items_center()
@@ -1986,15 +1996,20 @@ pub fn GlassNavigationRail(
                                             .left(px(14.0))
                                             .top(move || {
                                                 let h = 38.0 + 4.0 * sec_sig.get().clamp(0.0, 1.0);
-                                                px((h - 28.0) * 0.5)
+                                                let sz = 24.0 * t.scale_factor();
+                                                px((h - sz) * 0.5)
                                             })
-                                            .w(px(28.0))
-                                            .h(px(28.0))
+                                            .w(move || px(24.0 * t.scale_factor()))
+                                            .h(move || px(24.0 * t.scale_factor()))
                                             .items_center()
                                             .justify_center()
                                             .pointer_events(PointerEvents::None)
                                             .opacity(move || icon_alpha_sig.get())
-                                            .child(icon_view(t, move || ic.clone(), || px(28.0)))
+                                            .child(icon_view(
+                                                t,
+                                                move || ic.clone(),
+                                                move || px(24.0 * t.scale_factor()),
+                                            ))
                                     }))
                                     .child(
                                         view()
@@ -2076,12 +2091,12 @@ pub fn GlassNavigationRail(
                                 .fail_offset_y(px(16.0)),
                         )
                         .ask(move |req: &ClaimRequest| {
-                            // Exact window-to-capsule start X ignores leading toggle button `[0..42px]`.
+                            // Exact window-to-capsule start X ignores leading 44x44 toggle `[0..50px]`.
                             let start_x = (req.event.page.x.0 - req.event.gesture.delta.x.0)
                                 - panel_x.get_untracked();
                             if !expanded_prop.get_untracked()
                                 && morph_sig.get_untracked() < 0.02
-                                && start_x >= 42.0
+                                && start_x >= 50.0
                             {
                                 req.claim();
                             }

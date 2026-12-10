@@ -37,6 +37,7 @@ export function SubpageFrame(props: {
   primary?: boolean;
   covered?: () => boolean;
   transparent?: boolean;
+  chromelessHeader?: boolean;
   actions?: any;
   bottom?: any;
   children: any;
@@ -49,11 +50,13 @@ export function SubpageFrame(props: {
   );
   const isGlass = computed(() => state.topAppBarStyle() === "glass");
   const topInset = computed(() => {
+    if (props.chromelessHeader) return 52;
     if (!state.showTopAppBar() || !isGlass()) return 0;
     const base = state.isWideScreen() ? 56 : 102;
     return props.bottom ? base + 148 : base;
   });
   const bottomInset = computed(() => {
+    if (!props.primary) return 16;
     if (!state.showNavigationBar()) return 12;
     return state.useFloatingNavigationBar() ? 92 : 12;
   });
@@ -69,7 +72,7 @@ export function SubpageFrame(props: {
 
   return (
     <ScrollSync class="bg-transparent">
-      {state.showTopAppBar() && !isGlass() ? (
+      {!props.chromelessHeader && state.showTopAppBar() && !isGlass() ? (
         <TopAppBar
           title={props.title}
           large={!state.isWideScreen()}
@@ -85,7 +88,19 @@ export function SubpageFrame(props: {
         <View class={padClass()}>{props.children}</View>
       </ScrollArea>
 
-      {state.showTopAppBar() && isGlass() ? (
+      {props.chromelessHeader ? (
+        <View class="absolute top-0 left-0 right-0">
+          <TopAppBar
+            title={props.title}
+            large={false}
+            glass={isGlass()}
+            chromeless={true}
+            hideTitle={true}
+            navigation={renderBackBtn()}
+            actions={props.actions}
+          />
+        </View>
+      ) : state.showTopAppBar() && isGlass() ? (
         <View class="absolute top-0 left-0 right-0">
           <TopAppBar
             title={props.title}

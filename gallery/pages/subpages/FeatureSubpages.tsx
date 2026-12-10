@@ -1,4 +1,4 @@
-import { appInfo, computed, Image, openUrl, signal, Text, View } from "nsh";
+import { appInfo, computed, Image, openUrl, safeArea, signal, Text, View } from "nsh";
 import {
   AnimatedCheckmark,
   ArrowPreference,
@@ -2441,8 +2441,9 @@ export function ThemeSettingsSubpage(props: { state: GalleryState }) {
 
 /**
  * 1:1 port of `example/shared/src/commonMain/kotlin/AboutPage.kt`:
- * OS2/OS3 ambient backdrop, clickable hero opening `"Background Effect"` `BottomSheet`,
- * frosted `<Card variant="glass">` groups, and `openUrl` external links.
+ * Layered fixed OS2/OS3 aurora + staged scroll-fade hero (version -> title -> icon),
+ * full-height scrollable glass cards that slide over the fading hero, and delayed
+ * TopAppBar `"About"` title (`>= 0.45`) + surface/blur activation (`>= 0.98`).
  */
 export function AboutSubpage(props: { state: GalleryState; covered?: () => boolean }) {
   const { state } = props;
@@ -2450,102 +2451,213 @@ export function AboutSubpage(props: { state: GalleryState; covered?: () => boole
   const dynamicBg = signal(true);
   const fullScreenBg = signal(true);
   const effectSheetOpen = signal(false);
+  const scrollY = signal(0);
+  const heroHeight = signal(313);
 
   const openExternal = (url: string) => {
     openUrl(url).catch(() => state.pushToast({ message: url }));
   };
 
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const isGlass = computed(() => state.topAppBarStyle() === "glass");
+  const topBarH = 52;
+  const heroTopClear = computed(() => topBarH + safeArea().top + 92);
+  // Exact `AboutPage.kt:326-330`: first glass card sits 126px below the version line.
+  const spacerH = computed(() =>
+    Math.max(220, Math.round(heroHeight() - (topBarH + safeArea().top) + 126)),
+  );
+  const scrollProgress = computed(() => clamp01(scrollY() / Math.max(120, spacerH())));
+  const versionFade = computed(() => clamp01((scrollProgress() - 0.05) / 0.15));
+  const titleFade = computed(() => clamp01((scrollProgress() - 0.2) / 0.15));
+  const iconFade = computed(() => clamp01((scrollProgress() - 0.35) / 0.15));
+  const railInset = computed(() =>
+    state.sidebarStyle() === "glass" &&
+    state.showNavigationRail() &&
+    !state.sidebarHidden()
+      ? 262
+      : 0,
+  );
+  const cardsMinH = computed(() =>
+    Math.max(240, state.viewportHeight() - topBarH - safeArea().top),
+  );
+
+  const renderBackBtn = () => (
+    <IconButton
+      icon={isGlass() ? "ChevronBackward" : "Back"}
+      accessibilityLabel={props.covered?.() ? "Covered Back" : t("nav.back")}
+      onPress={() => state.popSubpage()}
+    />
+  );
+
   return (
     <View class="relative w-full h-full flex-1 min-h-0 flex-col">
-      {/* Smooth OS2 / OS3 atmospheric backdrop behind About page (`AboutPage.kt:226-233`) */}
-      <BgEffectSurface
+      {/* 1. Fixed atmospheric aurora backdrop (`AboutPage.kt:226-233`, fades `1 -> 0` on scroll) */}
+      <View
         class={
           fullScreenBg()
             ? "absolute inset-0"
-            : "absolute top-0 left-0 right-0 h-[340px]"
+            : "absolute top-0 left-0 right-0 h-[436px]"
         }
-        style={{ pointerEvents: "none" }}
-        variant={effectVariant() === "OS2" ? "os2" : "os3"}
-        dynamic={dynamicBg()}
-      />
+        style={{
+          opacity: 1 - scrollProgress(),
+          pointerEvents: "none",
+        }}
+      >
+        <BgEffectSurface
+          class="w-full h-full"
+          variant={effectVariant() === "OS2" ? "os2" : "os3"}
+          dynamic={dynamicBg()}
+        />
+      </View>
 
-      <SubpageFrame state={state} title={t("about.title")} covered={props.covered} transparent>
-        {/* Exact `AboutPage.kt:338-348`: Logo hero banner taps open texture sheet with ZERO hover wash */}
+      {/* 2. Fixed centered Hero (`AboutPage.kt:237-306`) with staged fade & 5% micro-scale */}
+      <View
+        class="absolute top-0 left-0 right-0 flex-col items-center"
+        style={{
+          paddingTop: heroTopClear(),
+          paddingLeft: railInset(),
+          pointerEvents: "none",
+        }}
+        onLayout={(e) => {
+          if (e.bounds.size.height > 80) {
+            heroHeight.set(e.bounds.size.height);
+          }
+        }}
+      >
         <View
-          testID="about-logo-banner"
-          class="w-full"
-          role="button"
-          accessibilityLabel={t("about.backgroundEffect")}
-          onPress={() => effectSheetOpen.set(true)}
+          class="w-[88px] h-[88px] rounded-[22px] items-center justify-center overflow-hidden"
+          style={{
+            opacity: 1 - iconFade(),
+            scale: 1 - 0.05 * iconFade(),
+          }}
         >
-          <View class="w-full py-[28px] items-center justify-center">
-            <View class="w-[88px] h-[88px] rounded-[22px] items-center justify-center overflow-hidden">
-              <Image src={icLauncher} class="w-[88px] h-[88px] object-contain" />
-            </View>
-            <View class="pt-[12px] pb-[5px]">
-              <MiuixText textType="title1" weight="bold">Miuix for NSH</MiuixText>
-            </View>
-            <MiuixText textType="body2" tone="muted">{`v${appInfo().version ?? "0.1.1"}`}</MiuixText>
-          </View>
+          <Image src={icLauncher} class="w-[88px] h-[88px] object-contain" />
         </View>
-
-        <Card variant="glass">
-          <ArrowPreference
-            title={t("about.viewSource")}
-            endText="GitHub"
-            onPress={() => openExternal("https://github.com/ShintoKosei/nsh-miuix")}
-          />
-          <ArrowPreference
-            title={t("about.documentation")}
-            endText={t("about.website")}
-            onPress={() => openExternal("https://nsh-miuix.8526.nl")}
-          />
-        </Card>
-
-        <Card variant="glass">
-          <ArrowPreference
-            title={t("about.license")}
-            endText="Apache-2.0"
-            onPress={() => openExternal("https://www.apache.org/licenses/LICENSE-2.0.txt")}
-          />
-          <ArrowPreference
-            title={t("about.thirdPartyLicenses")}
-            onPress={() => state.pushSubpage("license")}
-          />
-        </Card>
-
-        <BottomSheet
-          open={effectSheetOpen()}
-          title={t("about.backgroundEffect")}
-          onOpenChange={(e) => effectSheetOpen.set(e.open)}
+        <View
+          class="pt-[12px] pb-[5px]"
+          style={{
+            opacity: 1 - titleFade(),
+            scale: 1 - 0.05 * titleFade(),
+          }}
         >
-          <Card>
-            <DropdownPreference
-              title={t("about.effectVariant")}
-              items={[
-                { value: "OS2", title: "OS2" },
-                { value: "OS3", title: "OS3" },
-              ]}
-              value={effectVariant()}
-              onChange={(e) => {
-                if (e.value === "OS2" || e.value === "OS3") {
-                  effectVariant.set(e.value);
-                }
-              }}
-            />
-            <SwitchPreference
-              title={t("about.dynamicBackground")}
-              checked={dynamicBg()}
-              onChange={(e) => dynamicBg.set(e.checked)}
-            />
-            <SwitchPreference
-              title={t("about.fullScreenBackground")}
-              checked={fullScreenBg()}
-              onChange={(e) => fullScreenBg.set(e.checked)}
-            />
-          </Card>
-        </BottomSheet>
-      </SubpageFrame>
+          <Text
+            class="text-[35px] font-bold"
+            style={{ color: state.resolvedDark() ? "#ffffff" : "#000000" }}
+          >
+            Miuix for NSH
+          </Text>
+        </View>
+        <View
+          style={{
+            opacity: 1 - versionFade(),
+            scale: 1 - 0.05 * versionFade(),
+          }}
+        >
+          <MiuixText textType="body2" tone="muted">
+            {`v${appInfo().version ?? "0.1.1"}`}
+          </MiuixText>
+        </View>
+      </View>
+
+      {/* 3. Full-screen scrollable layer (`AboutPage.kt:308-421`) */}
+      <ScrollSync class="bg-transparent">
+        <ScrollArea
+          topInset={topBarH}
+          bottomInset={24}
+          onScroll={(e) => scrollY.set(Math.max(0, e.offsetY))}
+        >
+          {/* Clickable transparent spacer matching hero + 126px card offset */}
+          <View
+            testID="about-logo-banner"
+            class="w-full"
+            style={{ height: spacerH() }}
+            role="button"
+            accessibilityLabel={t("about.backgroundEffect")}
+            onPress={() => {
+              if (scrollProgress() < 0.5) {
+                effectSheetOpen.set(true);
+              }
+            }}
+          />
+
+          {/* Glass cards filling parent height so user can smoothly scroll hero completely past top bar */}
+          <View
+            class="px-[12px] pb-[24px] w-full flex-col gap-[12px]"
+            style={{ minHeight: cardsMinH() }}
+          >
+            <Card variant="glass">
+              <ArrowPreference
+                title={t("about.viewSource")}
+                endText="GitHub"
+                onPress={() => openExternal("https://github.com/ShintoKosei/nsh-miuix")}
+              />
+              <ArrowPreference
+                title={t("about.documentation")}
+                endText={t("about.website")}
+                onPress={() => openExternal("https://nsh-miuix.8526.nl")}
+              />
+            </Card>
+
+            <Card variant="glass">
+              <ArrowPreference
+                title={t("about.license")}
+                endText="Apache-2.0"
+                onPress={() => openExternal("https://www.apache.org/licenses/LICENSE-2.0.txt")}
+              />
+              <ArrowPreference
+                title={t("about.thirdPartyLicenses")}
+                onPress={() => state.pushSubpage("license")}
+              />
+            </Card>
+          </View>
+        </ScrollArea>
+
+        {/* 4. Single-row fixed TopAppBar: transparent `< 0.98`, title fades in `>= 0.45` */}
+        <View class="absolute top-0 left-0 right-0">
+          <TopAppBar
+            title={t("about.title")}
+            large={false}
+            glass={isGlass()}
+            progressiveBlur={state.enableBlur()}
+            chromeless={scrollProgress() < 0.98}
+            hideTitle={scrollProgress() < 0.45}
+            scrollOffset={scrollProgress() >= 0.45 ? 10 : 0}
+            navigation={renderBackBtn()}
+          />
+        </View>
+      </ScrollSync>
+
+      <BottomSheet
+        open={effectSheetOpen()}
+        title={t("about.backgroundEffect")}
+        onOpenChange={(e) => effectSheetOpen.set(e.open)}
+      >
+        <Card>
+          <DropdownPreference
+            title={t("about.effectVariant")}
+            items={[
+              { value: "OS2", title: "OS2" },
+              { value: "OS3", title: "OS3" },
+            ]}
+            value={effectVariant()}
+            onChange={(e) => {
+              if (e.value === "OS2" || e.value === "OS3") {
+                effectVariant.set(e.value);
+              }
+            }}
+          />
+          <SwitchPreference
+            title={t("about.dynamicBackground")}
+            checked={dynamicBg()}
+            onChange={(e) => dynamicBg.set(e.checked)}
+          />
+          <SwitchPreference
+            title={t("about.fullScreenBackground")}
+            checked={fullScreenBg()}
+            onChange={(e) => fullScreenBg.set(e.checked)}
+          />
+        </Card>
+      </BottomSheet>
     </View>
   );
 }

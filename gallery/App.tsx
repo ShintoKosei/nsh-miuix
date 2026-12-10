@@ -247,6 +247,7 @@ export default function App() {
     <TabDeck
       active={state.activeTab()}
       snap={state.showNavigationRail()}
+      opaqueSurface
       userScroll={state.enablePageUserScroll()}
       gestureMode={state.pagerGestureMode() === "Cross-Axis" ? "crossAxis" : "default"}
       onChange={(e) => state.selectTab(e.value as TopTab)}
@@ -300,7 +301,7 @@ export default function App() {
           showTopCapsule={false}
           showBottomBar={
             state.showNavigationBar() &&
-            state.currentSubpage() !== "glass" &&
+            state.currentSubpage() === null &&
             state.activeTab() !== "glass"
           }
           floatingBottomBar={state.useFloatingNavigationBar()}

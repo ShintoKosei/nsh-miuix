@@ -1,24 +1,32 @@
 //! `TabRow` and `Tab`: Miuix segmented & floating tab selector aligned 1:1 with
 //! `compose-miuix-ui/miuix` `TabRow.kt` and `GlassTabRow.kt`:
-//! - Standard borderless `TabRow` (`outline` border on unselected tabs, click-only, zero gray hover),
-//!   `TabRowWithContour` (`8px` inner / `13px` outer radii), `GlassTabRow` (primary & neutral
-//!   individual pills), and `GlassSegmentedTabRow` (`40px` full-pill track).
-//! - Unified dual-edge horizontal liquid drag-scrub (`GlassDragPill`, `NavigationDragTarget.kt`):
-//!   press shrinks pill (`0.90`, `folme(0.99, 0.15)`); horizontal pan past `4px` (`fail_offset_y: 10px`
-//!   so vertical page scroll stays smooth) latches `grabOffset` and drives independent `left`/`right`
-//!   springs with velocity rubber-band tail stretching (`lead (0.70, 0.40)` / `trail (0.75, 0.50)`).
+//! - Exact `calculateTabWidth` (`TabRow.kt:533-564`) adaptive equal-width filling on wide tracks
+//!   and automatic minimum-width horizontal overflow scrolling on narrow viewports (`Default`:
+//!   `min_w = 76dp, spacing = 9dp`; `Contour`: `min_w = 62dp, spacing = 5dp`).
+//! - Automatic wheel-centering (`scrollToSelected`, `TabRow.kt:481-502`), desktop mouse left-drag
+//!   & touch drag scrolling with inertia decay, horizontal wheel support, and `overscroll_damped`
+//!   rubber-band boundary bounce (`overScrollHorizontal`).
+//! - Unified OS4 `GlassSegmentedTabRow` dual-edge liquid drag-scrub (`GlassDragPill`).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::{
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
 
 use nsh_base::{tab as base_tab, tabs as base_tabs};
-use nsh_core::{PanActivation, element::ElementRef, prelude::*};
+use nsh_core::{
+    PanActivation,
+    element::ElementRef,
+    prelude::*,
+    time::{Instant, now},
+};
 
 use crate::{
-    components::nav_transition::HorizontalLockGuard,
+    components::{nav_transition::HorizontalLockGuard, scroll_area::overscroll_damped},
     foundation::{
         drag_pill::{DragSlot, GlassDragPill},
         icon::provide_text_color,
-        motion::MotionTokens,
+        motion::{FrameDriver, MotionTokens, SpringChannel, SpringSpec},
         press::PressController,
         typography::{bold, line_height},
     },
@@ -82,8 +90,13 @@ impl TabRowVariant {
         matches!(self, Self::Default | Self::Contour | Self::GlassSegmented)
     }
 
+    fn is_adaptive_scrollable(self) -> bool {
+        matches!(self, Self::Default | Self::Contour)
+    }
+
     /// Exact `TabRow.kt` vs `GlassTabRow.kt`: ONLY OS4 `GlassSegmentedTabRow` supports
-    /// continuous horizontal drag-scrubbing; standard `TabRow` & `TabRowWithContour` are click-only.
+    /// continuous horizontal drag-scrubbing; standard `TabRow` & `TabRowWithContour` use
+    /// click selection + horizontal track scroll when overflowing.
     fn supports_drag_scrub(self) -> bool {
         matches!(self, Self::GlassSegmented)
     }
@@ -93,9 +106,47 @@ impl TabRowVariant {
     }
 }
 
+/// Exact `TabRow.kt:533-564` `calculateTabWidth` helper: equal-width fill when `ideal >= min_w`,
+/// clamped at `min_w` (triggering smooth horizontal overflow scroll) when narrow.
+#[inline]
+fn compute_adaptive_metrics(
+    mode: TabRowVariant,
+    tab_count: usize,
+    inner_w: f32,
+    scale: f32,
+) -> (f32, f32, f32, f32) {
+    let (min_w, spacing) = match mode {
+        TabRowVariant::Default => (76.0 * scale, 9.0 * scale),
+        TabRowVariant::Contour => (62.0 * scale, 5.0 * scale),
+        _ => (62.0 * scale, 8.0 * scale),
+    };
+    if tab_count == 0 {
+        return (min_w, spacing, 0.0, 0.0);
+    }
+    let total_spacing = (tab_count.saturating_sub(1) as f32) * spacing;
+    let tab_w = if inner_w <= 1.0 {
+        min_w
+    } else {
+        let avail = inner_w - total_spacing;
+        if avail <= 0.0 {
+            min_w
+        } else {
+            (avail / (tab_count as f32)).max(min_w)
+        }
+    };
+    let content_w = (tab_count as f32) * tab_w + total_spacing;
+    let max_scroll = if inner_w > 1.0 {
+        (content_w - inner_w).max(0.0)
+    } else {
+        0.0
+    };
+    (tab_w, spacing, content_w, max_scroll)
+}
+
 #[derive(Clone)]
 struct TabSlotMeta {
     id: u64,
+    order: usize,
     value: SharedString,
     x: f32,
 }
@@ -104,10 +155,15 @@ struct TabSlotMeta {
 struct TabRowCtx {
     value: Prop<SharedString>,
     mode: Memo<TabRowVariant>,
-    scrollable: Prop<bool>,
+    viewport_w: Signal<f32>,
+    tab_count: Signal<usize>,
+    adaptive_tab_w: Memo<f32>,
     active: Signal<Option<(u64, ElementRef)>>,
     meta: Stored<Vec<TabSlotMeta>>,
+    order_seq: Stored<usize>,
     drag_pill: GlassDragPill,
+    scroll_dragging: Signal<bool>,
+    scroll_drag_claimed: Stored<bool>,
     cx: Scope<TabRowEvent>,
 }
 
@@ -120,6 +176,19 @@ impl TabRowCtx {
     fn slot_x_for_id(self, id: u64) -> f32 {
         self.meta
             .with(|list| list.iter().find(|m| m.id == id).map_or(0.0, |m| m.x))
+    }
+
+    fn index_for_value(self, val: &str) -> Option<usize> {
+        self.meta.with(|list| {
+            let mut ordered: Vec<(usize, &str)> =
+                list.iter().map(|m| (m.order, m.value.as_str())).collect();
+            ordered.sort_by_key(|(o, _)| *o);
+            ordered.iter().position(|(_, v)| *v == val)
+        })
+    }
+
+    fn take_scroll_drag_claimed(self) -> bool {
+        self.scroll_drag_claimed.replace(false)
     }
 }
 
@@ -134,7 +203,8 @@ pub struct TabRowProps {
     pub contour: Prop<bool>,
     /// Explicit visual presentation (`"default"`, `"contour"`, `"glass"`, `"glassNeutral"`, `"glassSegmented"`).
     pub variant: Prop<Option<TabRowVariant>>,
-    /// Enables horizontal scrolling for long tab sets (e.g. 6+ tabs).
+    /// Retained for backward compatibility; `Default` and `Contour` automatically fill available
+    /// width when wide and enable smooth centered horizontal scrolling when narrow (`TabRow.kt`).
     #[prop(default)]
     pub scrollable: Prop<bool>,
     /// Accessible label for the tab list.
@@ -151,15 +221,16 @@ pub enum TabRowEvent {
     Change(SharedString),
 }
 
-/// Miuix segmented & glass tab row with persistent spring indicator and continuous
-/// horizontal drag-scrub selection (`GlassTabRow.kt:863-1060`).
+/// Miuix segmented & glass tab row with exact `calculateTabWidth` adaptive filling,
+/// wheel-centered overflow scrolling with drag/inertia/rubber-band bounce (`TabRow.kt`),
+/// and continuous horizontal liquid drag-scrub (`GlassTabRow.kt`).
 #[component]
 pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
     let t = theme();
+    let _legacy_scrollable = props.scrollable;
     let active = signal(None::<(u64, ElementRef)>);
     let contour = props.contour;
     let variant_prop = props.variant;
-    let scrollable = props.scrollable;
     let mode = computed(move || {
         variant_prop.get().unwrap_or_else(|| {
             if contour.get() {
@@ -170,19 +241,187 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
         })
     });
 
+    let viewport_w = signal(0.0_f32);
+    let tab_count = signal(0_usize);
     let meta = stored(Vec::<TabSlotMeta>::new());
+    let order_seq = stored(0_usize);
     let drag_pill = GlassDragPill::new();
+
+    let metrics = computed(move || {
+        compute_adaptive_metrics(
+            mode.get(),
+            tab_count.get(),
+            viewport_w.get(),
+            t.scale_factor(),
+        )
+    });
+    let adaptive_tab_w = computed(move || metrics.get().0);
+
+    // Controlled horizontal overflow scroll + rubber-band overscroll state for `Default`/`Contour`.
+    let scroll_x_sig = signal(0.0_f32);
+    let overscroll_sig = signal(0.0_f32);
+    let scroll_dragging = signal(false);
+    let scroll_drag_claimed = stored(false);
+    let scroll_ch = stored(SpringChannel::settled(0.0).with_threshold(0.25));
+    let overscroll_ch = stored(SpringChannel::settled(0.0).with_threshold(0.25));
+    let inertia_vel = stored(0.0_f32);
+    let inertia_active = stored(false);
+    let scroll_driver = FrameDriver::new();
+
+    let drag_start_scroll = stored(0.0_f32);
+    let drag_start_os = stored(0.0_f32);
+    let drag_last_move_at = stored(None::<Instant>);
 
     let ctx = TabRowCtx {
         value: props.value,
         mode,
-        scrollable,
+        viewport_w,
+        tab_count,
+        adaptive_tab_w,
         active,
         meta,
+        order_seq,
         drag_pill,
+        scroll_dragging,
+        scroll_drag_claimed,
         cx,
     };
     provide_context(ctx);
+
+    let apply_scroll_pos = move |sx: f32, os: f32| {
+        if (scroll_x_sig.get_untracked() - sx).abs() > 0.15 {
+            scroll_x_sig.set(sx);
+        }
+        if (overscroll_sig.get_untracked() - os).abs() > 0.15 {
+            overscroll_sig.set(os);
+        }
+    };
+
+    let run_scroll_driver = move || {
+        scroll_driver.start(move |dt| {
+            let max_s = metrics.get_untracked().3;
+            let vw = viewport_w.get_untracked().max(180.0);
+            let mut moving = false;
+
+            if inertia_active.get() {
+                let v = inertia_vel.get();
+                let next_v = v * (-4.8 * dt).exp();
+                let cur_s = scroll_ch.with(|c| c.value);
+                let next_s = cur_s + v * dt;
+                if next_s < 0.0 {
+                    scroll_ch.with(|c| c.snap(0.0));
+                    inertia_active.replace(false);
+                    inertia_vel.replace(0.0);
+                    overscroll_ch.with(|c| {
+                        c.value = 0.0;
+                        c.velocity = (-v * 0.28).clamp(0.0, 900.0);
+                        c.set_target(0.0, SpringSpec::folme(0.85, 0.35));
+                    });
+                    moving = true;
+                } else if next_s > max_s {
+                    scroll_ch.with(|c| c.snap(max_s));
+                    inertia_active.replace(false);
+                    inertia_vel.replace(0.0);
+                    overscroll_ch.with(|c| {
+                        c.value = 0.0;
+                        c.velocity = (-v * 0.28).clamp(-900.0, 0.0);
+                        c.set_target(0.0, SpringSpec::folme(0.85, 0.35));
+                    });
+                    moving = true;
+                } else if next_v.abs() < 18.0 {
+                    scroll_ch.with(|c| c.snap(next_s.clamp(0.0, max_s)));
+                    inertia_active.replace(false);
+                    inertia_vel.replace(0.0);
+                } else {
+                    scroll_ch.with(|c| c.snap(next_s));
+                    inertia_vel.replace(next_v);
+                    moving = true;
+                }
+            } else {
+                let s_moving = scroll_ch.with(|c| {
+                    let m = c.step(dt);
+                    c.value = c.value.clamp(0.0, max_s);
+                    m
+                });
+                moving |= s_moving;
+            }
+
+            let os_moving = overscroll_ch.with(|c| {
+                let m = c.step(dt);
+                let limit = vw * 0.45;
+                c.value = c.value.clamp(-limit, limit);
+                m
+            });
+            moving |= os_moving;
+
+            let sx = scroll_ch.with(|c| c.value.clamp(0.0, max_s));
+            let os = overscroll_ch.with(|c| c.value);
+            if !moving {
+                scroll_x_sig.set(sx);
+                overscroll_sig.set(os);
+            } else {
+                apply_scroll_pos(sx, os);
+            }
+            moving
+        });
+    };
+
+    // Wheel-centering auto-scroll (`TabRow.kt:481-502`) whenever selection, width, or count changes.
+    let scroll_sync_key = computed(move || {
+        (
+            props.value.get(),
+            viewport_w.get().round() as i32,
+            tab_count.get(),
+            mode.get(),
+        )
+    });
+    let prev_sel_val = stored(Option::<SharedString>::None);
+    let prev_vw_i = stored(0_i32);
+    effect(move || {
+        let (sel_val, vw_i, _cnt, cur_mode) = scroll_sync_key.get();
+        let vw_changed = prev_vw_i.replace(vw_i) != vw_i;
+        let sel_changed = prev_sel_val.with(|prev| prev.as_deref() != Some(sel_val.as_str()));
+        prev_sel_val.replace(Some(sel_val.clone()));
+
+        if !cur_mode.is_adaptive_scrollable() || scroll_dragging.get_untracked() {
+            return;
+        }
+        let (tab_w, spacing, _content_w, max_s) = metrics.get_untracked();
+        let inner_w = viewport_w.get_untracked();
+        untracked(|| {
+            if max_s <= 0.5 || inner_w <= 1.0 {
+                scroll_driver.stop();
+                inertia_active.replace(false);
+                scroll_ch.with(|c| c.snap(0.0));
+                overscroll_ch.with(|c| c.snap(0.0));
+                scroll_x_sig.set(0.0);
+                overscroll_sig.set(0.0);
+                return;
+            }
+            let target = ctx
+                .index_for_value(sel_val.as_str())
+                .map(|idx| {
+                    let center = (idx as f32) * (tab_w + spacing) + tab_w * 0.5;
+                    (center - inner_w * 0.5).clamp(0.0, max_s)
+                })
+                .unwrap_or_else(|| scroll_x_sig.get_untracked().clamp(0.0, max_s));
+
+            let snap_now = !sel_changed || vw_changed || reduce_motion();
+            inertia_active.replace(false);
+            inertia_vel.replace(0.0);
+            overscroll_ch.with(|c| c.snap(0.0));
+            overscroll_sig.set(0.0);
+
+            if snap_now {
+                scroll_driver.stop();
+                scroll_ch.with(|c| c.snap(target));
+                scroll_x_sig.set(target);
+            } else {
+                scroll_ch.with(|c| c.set_target(target, SpringSpec::folme(0.95, 0.32)));
+                run_scroll_driver();
+            }
+        });
+    });
 
     let padding = move || match mode.get() {
         TabRowVariant::Contour => t.length(TAB_ROW_PADDING),
@@ -194,13 +433,19 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
         TabRowVariant::GlassSegmented => t.length(RADIUS_FULL),
         _ => t.length(RADIUS_MD),
     };
+    let row_content_h = move || match mode.get() {
+        TabRowVariant::Default => px(42.0 * t.scale_factor()),
+        TabRowVariant::Contour => t.length(TAB_HEIGHT),
+        _ => px(0.0),
+    };
 
-    // Standard `Default` & `Contour` click-only sliding indicator (`.follow()`).
+    // Standard `Default` & `Contour` click-only sliding indicator (`.follow()` inside the
+    // scrolling track so it stays glued to the selected tab and clips cleanly inside Contour's 5px pad).
     let follow_indicator = view()
         .test_id("tab-row-indicator")
         .absolute()
-        .top(padding)
-        .bottom(padding)
+        .top(px(0.0))
+        .bottom(px(0.0))
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
         .follow(move || active.get().map(|(_, el)| el))
@@ -225,10 +470,11 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
         .absolute()
         .top(px(3.0))
         .bottom(px(3.0))
-        .left(move || px(drag_pill.pill_x.get()))
+        .left(move || px(drag_pill.layout_x.get()))
         .w(move || px(drag_pill.pill_w.get()))
         .origin_center()
-        .scale(move || drag_pill.pill_scale.get())
+        .bind_translate_x(&drag_pill.pill_tx)
+        .bind_scale(&drag_pill.pill_scale_anim)
         .pointer_events(PointerEvents::None)
         .accessibility_elements_hidden(true)
         .style_when(
@@ -244,33 +490,70 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
             }
         });
 
-    let tabs_ref = element_ref();
-    let tabs_inner = base_tabs()
-        .element_ref(&tabs_ref)
-        .accessibility_label(props.accessibility_label)
-        .on_layout(move |_: &Bounds<Points>| {
-            spawn(async move {
-                if let Some(m) = tabs_ref.measure().await {
-                    drag_pill.set_track_page_x(m.page.x.0);
-                }
-            });
-        })
+    let is_adaptive = move || mode.get().is_adaptive_scrollable();
+    let track_gap = move || match mode.get() {
+        TabRowVariant::Contour => px(5.0 * t.scale_factor()),
+        TabRowVariant::GlassSegmented => px(8.0),
+        TabRowVariant::Glass | TabRowVariant::GlassNeutral => px(12.0),
+        TabRowVariant::Default => px(9.0 * t.scale_factor()),
+    };
+
+    // Inner track carrying tabs + sliding indicator:
+    // - In `Default`/`Contour`: positioned horizontally by `(-scroll_x + overscroll_x)` inside the
+    //   `overflow_hidden()` viewport so clipped tabs & rubber-band bounce never leak outside `Contour`.
+    // - In `Glass*`: normal full-width flex row.
+    let inner_track = view()
+        .test_id("tab-row-track")
         .relative()
-        .w_full()
         .flex_row()
         .items_center()
-        .gap(move || match mode.get() {
-            TabRowVariant::Contour => px(5.0),
-            TabRowVariant::GlassSegmented => px(8.0),
-            TabRowVariant::Glass | TabRowVariant::GlassNeutral => px(12.0),
-            TabRowVariant::Default => px(9.0),
+        .gap(track_gap)
+        .style_when(move || !is_adaptive(), |s| s.w_full())
+        .style_when(is_adaptive, move |s| {
+            s.absolute()
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .left(move || px(-scroll_x_sig.get() + overscroll_sig.get()))
+                .w(move || {
+                    let (_, _, content_w, _) = metrics.get();
+                    let vw = viewport_w.get();
+                    if vw > 1.0 && content_w > 1.0 {
+                        px(content_w.max(vw))
+                    } else {
+                        px(vw.max(1.0))
+                    }
+                })
         })
+        .child(follow_indicator)
+        .child(props.children);
+
+    let viewport_box = view()
+        .test_id("tab-row-viewport")
+        .relative()
+        .w_full()
+        .style_when(is_adaptive, move |s| s.h(row_content_h).overflow_hidden())
+        .on_layout(move |b: &Bounds<Points>| {
+            if b.size.width.0 > 1.0 && (viewport_w.get_untracked() - b.size.width.0).abs() > 0.5 {
+                viewport_w.set(b.size.width.0);
+            }
+        })
+        .child(inner_track);
+
+    let hlock = HorizontalLockGuard::new();
+    let can_overflow_scroll =
+        move || mode.get_untracked().is_adaptive_scrollable() && metrics.get_untracked().3 > 0.5;
+
+    let tabs_outer = base_tabs()
+        .accessibility_label(props.accessibility_label)
+        .relative()
+        .w_full()
         .p(padding)
         .rounded(move || match mode.get() {
             TabRowVariant::Contour => t.length(TAB_ROW_RADIUS),
             TabRowVariant::GlassSegmented => t.length(RADIUS_FULL),
             _ => t.length(RADIUS_MD),
         })
+        .style_when(is_adaptive, |s| s.overflow_hidden())
         .bg(move || match mode.get() {
             TabRowVariant::Contour => t.color(TAB_ROW_BACKGROUND),
             TabRowVariant::GlassSegmented => t.color(GLASS_NAV_BAR_BACKGROUND),
@@ -286,16 +569,34 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
                     .border_color(move || t.color(GLASS_EDGE_STROKE))
             },
         )
-        .child(follow_indicator)
         .child(glass_drag_indicator)
-        .child(props.children);
+        .child(viewport_box);
 
-    let hlock = HorizontalLockGuard::new();
-    let track_host = view()
+    view()
         .w_full()
+        .on_wheel(move |ev: &WheelEvent| {
+            if !can_overflow_scroll() {
+                return;
+            }
+            let dx = ev.delta.points(px(36.0)).x.0;
+            if dx.abs() < 0.5 {
+                return;
+            }
+            let max_s = metrics.get_untracked().3;
+            scroll_driver.stop();
+            inertia_active.replace(false);
+            let next = (scroll_x_sig.get_untracked() + dx).clamp(0.0, max_s);
+            scroll_ch.with(|c| c.snap(next));
+            overscroll_ch.with(|c| c.snap(0.0));
+            scroll_x_sig.set(next);
+            overscroll_sig.set(0.0);
+        })
         .on_touch(move |ev: &nsh_core::TouchEvent| {
-            let can_lock = scrollable.get_untracked() || mode.get_untracked().supports_drag_scrub();
+            let can_lock = can_overflow_scroll() || mode.get_untracked().supports_drag_scrub();
             hlock.on_touch(ev.phase, can_lock);
+            if ev.phase == nsh_core::TouchPhase::Start {
+                scroll_drag_claimed.replace(false);
+            }
             if !mode.get_untracked().supports_drag_scrub() {
                 return;
             }
@@ -313,41 +614,103 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
                     .fail_offset_y(px(10.0)),
             )
             .ask(move |req: &ClaimRequest| {
-                if !scrollable.get_untracked() && mode.get_untracked().supports_drag_scrub() {
+                if mode.get_untracked().supports_drag_scrub() || can_overflow_scroll() {
                     req.claim();
                 }
             }),
         )
         .keep_touches(true)
         .on_responder_grant(move |ev: &ResponderEvent| {
-            drag_pill.on_drag_start(ev.page.x.0, ev.gesture.delta.x.0);
+            if mode.get_untracked().supports_drag_scrub() {
+                let start_local = ev.location.x.0 - ev.gesture.delta.x.0;
+                drag_pill.on_drag_start_local(start_local, ev.gesture.delta.x.0);
+            } else if can_overflow_scroll() {
+                scroll_driver.stop();
+                inertia_active.replace(false);
+                inertia_vel.replace(0.0);
+                drag_start_scroll.replace(scroll_x_sig.get_untracked());
+                drag_start_os.replace(overscroll_sig.get_untracked());
+                drag_last_move_at.replace(Some(now()));
+                scroll_drag_claimed.replace(true);
+                scroll_dragging.set(true);
+            }
         })
         .on_responder_move(move |ev: &ResponderEvent| {
-            drag_pill.on_drag_move(ev.page.x.0);
+            if mode.get_untracked().supports_drag_scrub() {
+                drag_pill.on_drag_move_local(ev.gesture.delta.x.0);
+            } else if scroll_dragging.get_untracked() {
+                drag_last_move_at.replace(Some(now()));
+                let max_s = metrics.get_untracked().3;
+                let vw = viewport_w.get_untracked().max(180.0);
+                let desired = drag_start_scroll.get() - ev.gesture.delta.x.0 - drag_start_os.get();
+                let (sx, os) = if desired < 0.0 {
+                    (0.0, overscroll_damped(-desired, vw))
+                } else if desired > max_s {
+                    (max_s, -overscroll_damped(desired - max_s, vw))
+                } else {
+                    (desired, 0.0)
+                };
+                scroll_ch.with(|c| c.snap(sx));
+                overscroll_ch.with(|c| c.snap(os));
+                apply_scroll_pos(sx, os);
+            }
         })
         .on_responder_release(move |ev: &ResponderEvent| {
-            if let Some(dest_id) = drag_pill.on_drag_end(ev.page.x.0, false)
-                && let Some(dest_val) = ctx.value_for_id(dest_id)
-                && dest_val != ctx.value.get_untracked()
-            {
-                ctx.cx.emit(TabRowEvent::Change(dest_val));
+            if mode.get_untracked().supports_drag_scrub() {
+                if let Some(dest_id) = drag_pill.on_drag_end_local(ev.gesture.delta.x.0, false)
+                    && let Some(dest_val) = ctx.value_for_id(dest_id)
+                    && dest_val != ctx.value.get_untracked()
+                {
+                    ctx.cx.emit(TabRowEvent::Change(dest_val));
+                }
+            } else if scroll_dragging.get_untracked() {
+                scroll_dragging.set(false);
+                let cur_os = overscroll_sig.get_untracked();
+                let stale = drag_last_move_at.get().is_some_and(|at| {
+                    now().saturating_duration_since(at) > Duration::from_millis(80)
+                });
+                let vx = if stale { 0.0 } else { ev.gesture.vx };
+                if cur_os.abs() > 0.5 {
+                    if reduce_motion() {
+                        overscroll_ch.with(|c| c.snap(0.0));
+                        overscroll_sig.set(0.0);
+                    } else {
+                        overscroll_ch.with(|c| {
+                            c.value = cur_os;
+                            c.velocity = 0.0;
+                            c.set_target(0.0, SpringSpec::folme(0.85, 0.35));
+                        });
+                        run_scroll_driver();
+                    }
+                } else if !reduce_motion() && vx.abs() > 40.0 {
+                    inertia_vel.replace((-vx).clamp(-2600.0, 2600.0));
+                    inertia_active.replace(true);
+                    run_scroll_driver();
+                }
             }
         })
         .on_responder_terminate(move |ev: &ResponderEvent| {
-            let _ = drag_pill.on_drag_end(ev.page.x.0, true);
+            if mode.get_untracked().supports_drag_scrub() {
+                let _ = drag_pill.on_drag_end_local(ev.gesture.delta.x.0, true);
+            } else if scroll_dragging.get_untracked() {
+                scroll_dragging.set(false);
+                let cur_os = overscroll_sig.get_untracked();
+                if cur_os.abs() > 0.5 {
+                    if reduce_motion() {
+                        overscroll_ch.with(|c| c.snap(0.0));
+                        overscroll_sig.set(0.0);
+                    } else {
+                        overscroll_ch.with(|c| {
+                            c.value = cur_os;
+                            c.velocity = 0.0;
+                            c.set_target(0.0, SpringSpec::folme(0.85, 0.35));
+                        });
+                        run_scroll_driver();
+                    }
+                }
+            }
         })
-        .child(tabs_inner);
-
-    if scrollable.get_untracked() {
-        scroll()
-            .horizontal()
-            .scrollbar(false)
-            .w_full()
-            .child(track_host)
-            .into_element()
-    } else {
-        track_host.into_element()
-    }
+        .child(tabs_outer)
 }
 
 /// The props of [`Tab`].
@@ -374,20 +737,27 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let disabled = props.disabled;
     let selected = move || row.is_some_and(|r| r.value.get() == value.get());
     let mode = move || row.map_or(TabRowVariant::Contour, |r| r.mode.get());
-    let is_scrollable = move || row.is_some_and(|r| r.scrollable.get());
     let target = element_ref();
     let id = NEXT_TAB_ID.fetch_add(1, Ordering::Relaxed);
     // Exact `MiuixIndication.kt`: zero press-shrink bounce on Tab pills.
     let press_ctrl = PressController::indication();
 
     if let Some(r) = row {
-        r.meta.with(|list| {
+        let ord = r.order_seq.with(|n| {
+            let cur = *n;
+            *n += 1;
+            cur
+        });
+        let next_count = r.meta.with(|list| {
             list.push(TabSlotMeta {
                 id,
+                order: ord,
                 value: value.get_untracked(),
                 x: 0.0,
             });
+            list.len()
         });
+        r.tab_count.set(next_count);
     }
 
     // Keep slot value/disabled synced and register active ref + settled `GlassDragPill` id.
@@ -408,10 +778,14 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     });
     cleanup(move || {
         if let Some(r) = row {
-            r.meta.with(|list| list.retain(|s| s.id != id));
+            let next_count = r.meta.with(|list| {
+                list.retain(|s| s.id != id);
+                list.len()
+            });
+            let _ = r.tab_count.try_set(next_count);
             r.drag_pill.remove_slot(id);
             if r.active.get_untracked().is_some_and(|(cur, _)| cur == id) {
-                r.active.set(None);
+                let _ = r.active.try_set(None);
             }
         }
     });
@@ -432,7 +806,7 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         _ => t.length(TAB_FONT_SIZE),
     };
     let tab_height = move || match mode() {
-        TabRowVariant::Default => px(42.0),
+        TabRowVariant::Default => px(42.0 * t.scale_factor()),
         TabRowVariant::Contour => t.length(TAB_HEIGHT),
         TabRowVariant::Glass => px(40.0),
         TabRowVariant::GlassNeutral => px(35.0),
@@ -493,19 +867,20 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         }
     };
 
+    let uses_adaptive_width =
+        move || mode().is_adaptive_scrollable() && row.is_some_and(|r| r.viewport_w.get() > 1.0);
+
     // Wrapper `view()` captures touch-start immediately (even when `base_tab()` owns press)
-    // so horizontal drag-scrub always has the exact slot-local `down_x` and `down_page_x`.
+    // so horizontal drag-scrub always has the exact slot-local `down_x`.
     view()
         .element_ref(&target)
-        .style_when(move || !is_scrollable(), |s| s.flex_1().min_w(px(0.0)))
-        .style_when(is_scrollable, move |s| {
-            s.flex_shrink_0().min_w(move || {
-                if mode() == TabRowVariant::Default {
-                    px(76.0)
-                } else {
-                    px(62.0)
-                }
-            })
+        .style_when(
+            move || !uses_adaptive_width(),
+            |s| s.flex_1().min_w(px(0.0)),
+        )
+        .style_when(uses_adaptive_width, move |s| {
+            s.flex_shrink_0()
+                .w(move || px(row.map_or(62.0, |r| r.adaptive_tab_w.get())))
         })
         .on_layout(move |b: &Bounds<Points>| {
             press_ctrl.record_layout(b);
@@ -516,9 +891,16 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                     }
                     list.sort_by(|a, b| a.x.total_cmp(&b.x));
                 });
+                // For `GlassSegmented` outer container (`p = 3px`), slots sit inside `viewport_box`
+                // shifted by +3px relative to `tabs_outer`.
+                let pad_off = if r.mode.get_untracked() == TabRowVariant::GlassSegmented {
+                    3.0
+                } else {
+                    0.0
+                };
                 r.drag_pill.upsert_slot(DragSlot {
                     id,
-                    x: b.origin.x.0,
+                    x: b.origin.x.0 + pad_off,
                     w: b.size.width.0,
                     disabled: disabled.get_untracked(),
                 });
@@ -536,7 +918,7 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                         && let Some(p) = ev.points.first()
                     {
                         r.drag_pill
-                            .on_touch_start(r.slot_x_for_id(id) + p.location.x.0, p.page.x.0);
+                            .on_touch_start(r.slot_x_for_id(id) + 3.0 + p.location.x.0, p.page.x.0);
                     }
                 }
                 nsh_core::TouchPhase::End | nsh_core::TouchPhase::Cancel => {
@@ -576,6 +958,8 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                         if let Some(r) = row {
                             if r.drag_pill.dragging.get_untracked()
                                 || r.drag_pill.take_drag_claimed()
+                                || r.scroll_dragging.get_untracked()
+                                || r.take_scroll_drag_claimed()
                             {
                                 return;
                             }
