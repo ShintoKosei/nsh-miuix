@@ -55,9 +55,14 @@ jobs:
           export PATH="$HOME/.nsh/bin:$PATH"
           nsh --version
           nsh component add web
-          rm -rf docs/public/demo
+          rm -rf docs/public/demo gallery/out-web
           cd gallery
-          nsh package --target web -o ../docs/public/demo
+          nsh package --target web -o out-web
+          WEB_DIR=$(dirname "$(find out-web -maxdepth 3 -name 'index.html' | head -n 1)")
+          mkdir -p ../docs/public/demo
+          cp -R "$WEB_DIR"/. ../docs/public/demo/
+          test -f ../docs/public/demo/index.html
+          ls -lh ../docs/public/demo
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
