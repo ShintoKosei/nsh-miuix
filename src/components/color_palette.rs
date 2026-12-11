@@ -4,7 +4,7 @@
 
 use nsh_core::{
     TouchEvent,
-    element::{ImageSrc, input as host_input},
+    element::{ImageSrc, Painter, input as host_input},
     prelude::*,
 };
 
@@ -458,35 +458,55 @@ pub fn ColorPalette(props: ColorPaletteProps, cx: Scope<ColorPaletteEvent>) -> i
         emit_color(r, g, b, sel_alpha.get_untracked());
     };
 
-    // CRITICAL: `PointerEvents::None` on `grid_rows` ensures hit-testing targets `grid`
-    // itself (not a 23x25 leaf cell), so `ResponderEvent::location` is ALWAYS in `grid`'s
-    // live coordinate space — including after scrolling inside `ScrollArea`!
-    let mut grid_rows = view()
-        .w_full()
-        .h_full()
-        .flex_col()
-        .pointer_events(PointerEvents::None);
+    // Precompute the static `rows × total_cols` palette once and paint it in ONE `canvas()` node
+    // (replacing ~106 nested Views with a single draw node while keeping hit-testing on `grid`).
+    let mut cell_colors = Vec::with_capacity(rows * total_cols);
     for r_idx in 0..rows {
-        let mut row_el = view()
-            .w_full()
-            .flex_1()
-            .flex_row()
-            .pointer_events(PointerEvents::None);
         for c_idx in 0..total_cols {
             let (hv, sv, vv) =
                 palette_cell_hsv(r_idx, c_idx, rows, hue_cols, include_gray, gray_start);
             let (cr, cg, cb) = hsv_to_rgb(hv, sv, vv);
-            let cell_col = rgba_from_bytes(cr, cg, cb, 255);
-            row_el = row_el.child(
-                view()
-                    .flex_1()
-                    .h_full()
-                    .bg(AdaptiveColor::from(cell_col))
-                    .pointer_events(PointerEvents::None),
-            );
+            cell_colors.push(rgba_from_bytes(cr, cg, cb, 255));
         }
-        grid_rows = grid_rows.child(row_el);
     }
+    let grid_canvas = canvas(move || {
+        let w = grid_w.get();
+        let h = grid_h.get();
+        let draw_w = if w > 1.0 { w } else { 320.0 };
+        let draw_h = if h > 1.0 {
+            h
+        } else {
+            f32::from(t.length(COLOR_PALETTE_HEIGHT))
+        };
+        let cell_w = draw_w / total_cols as f32;
+        let cell_h = draw_h / rows as f32;
+        let mut p = Painter::new();
+        for r_idx in 0..rows {
+            let y0 = (r_idx as f32 * cell_h).floor();
+            let y1 = if r_idx + 1 == rows {
+                draw_h.ceil()
+            } else {
+                ((r_idx + 1) as f32 * cell_h).ceil()
+            };
+            let rh = (y1 - y0).max(1.0);
+            for c_idx in 0..total_cols {
+                let x0 = (c_idx as f32 * cell_w).floor();
+                let x1 = if c_idx + 1 == total_cols {
+                    draw_w.ceil()
+                } else {
+                    ((c_idx + 1) as f32 * cell_w).ceil()
+                };
+                let rw = (x1 - x0).max(1.0);
+                let col = cell_colors[r_idx * total_cols + c_idx];
+                p = p.fill_style(col).fill_rect(px(x0), px(y0), px(rw), px(rh));
+            }
+        }
+        p.finish()
+    })
+    .test_id("color-palette-grid-canvas")
+    .w_full()
+    .h_full()
+    .pointer_events(PointerEvents::None);
 
     // Exact `ColorPalette.kt:316-319`: 6dp white ring + centered 2dp spread glow (`offset_y = 0`).
     let ring_shadow = {
@@ -551,7 +571,7 @@ pub fn ColorPalette(props: ColorPaletteProps, cx: Scope<ColorPaletteEvent>) -> i
         .on_responder_move(move |ev: &ResponderEvent| {
             pick_at(ev.location.x.0, ev.location.y.0, true);
         })
-        .child(grid_rows)
+        .child(grid_canvas)
         .child(grid_indicator);
 
     let alpha_w = signal(0.0_f32);

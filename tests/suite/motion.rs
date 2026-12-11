@@ -3676,9 +3676,11 @@ fn MonetAndFirstFrameHarness() -> impl IntoElement {
 
 #[test]
 fn monet_crash_immunity_first_frame_geometry_and_glass_dropdown_flight() {
-    let (mut app, _log) = start_with_observer::<MonetAndFirstFrameHarness>(960.0, 720.0);
+    let (mut app, log) = start_with_observer::<MonetAndFirstFrameHarness>(960.0, 720.0);
 
     // 1. First-frame ProgressIndicator(30%) & Slider(70%): ZERO clock ticks, ZERO clicks!
+    //    Linear ProgressIndicator uses fixed `w_full()` + GPU `translateX` (`-(W - H) * (1 - 0.30)`)
+    //    so progress updates trigger ZERO Taffy layout reflows while keeping exact capsule geometry.
     let p_track = app
         .screen()
         .layout("id:progress-linear-track")
@@ -3692,18 +3694,31 @@ fn monet_crash_immunity_first_frame_geometry_and_glass_dropdown_flight() {
         .unwrap()
         .bounds;
     assert!(
-        (p_fill.origin.x.0 - p_track.origin.x.0).abs() <= 1.0,
-        "Progress fill left must match track left on frame 0: fill={:?} track={:?}",
+        (p_fill.origin.x.0 - p_track.origin.x.0).abs() <= 1.0
+            && (p_fill.size.width.0 - p_track.size.width.0).abs() <= 1.0,
+        "Progress fill must use fixed full-track width (zero Taffy reflow): fill={:?} track={:?}",
         p_fill,
         p_track
     );
-    let pr = p_track.size.height.0 * 0.5;
-    let expected_pw = 2.0 * pr + 0.30 * (p_track.size.width.0 - 2.0 * pr);
+    let expected_tx = -((p_track.size.width.0 - p_track.size.height.0).max(0.0)) * (1.0 - 0.30);
+    let saw_expected_tx = log.lock().unwrap().iter().any(|b| {
+        b.raw_ops.iter().any(|op| {
+            matches!(
+                op,
+                AnimationOp::Set { value, .. } if (*value - expected_tx).abs() <= 2.0
+            )
+        })
+    });
     assert!(
-        (p_fill.size.width.0 - expected_pw).abs() <= 2.0,
-        "Progress(30%) first-frame fill width must be {expected_pw:.2}, got {:.2}",
-        p_fill.size.width.0
+        saw_expected_tx,
+        "Progress(30%) first-frame GPU translateX must snap to {expected_tx:.2}"
     );
+    let lin_a11y = app
+        .screen()
+        .accessibility(Some("id:progress-linear-track"))
+        .unwrap()
+        .expect("progress-linear-track a11y");
+    assert_eq!(lin_a11y.value.as_deref(), Some("30%"));
 
     let s_track = app
         .screen()
@@ -5847,7 +5862,18 @@ fn v090_expanded_rail_snap_progress_streaming_star_card_and_popup_scrollbar() {
     );
 
     // 2. High-frequency streaming ProgressIndicator (0 -> 52 -> 100 -> 0):
-    //    Linear fill width and Circular displayed progress both advance live without stalling!
+    //    Linear fill stays fixed-width (zero Taffy reflows!) driven via GPU `translateX` while
+    //    both Linear and Circular reported progress advance live without stalling!
+    let linear_now = |app: &mut Headless| -> f32 {
+        app.screen()
+            .accessibility(Some("id:progress-linear-track"))
+            .unwrap()
+            .expect("progress-linear-track a11y")
+            .value
+            .as_deref()
+            .and_then(|s| s.trim_end_matches('%').parse::<f32>().ok())
+            .unwrap_or(-1.0)
+    };
     let circ_now = |app: &mut Headless| -> f32 {
         app.screen()
             .accessibility(Some("id:progress-circular"))
@@ -5877,6 +5903,10 @@ fn v090_expanded_rail_snap_progress_streaming_star_card_and_popup_scrollbar() {
         .size
         .width
         .0;
+    assert!(
+        (w_zero - track_w).abs() <= 1.0,
+        "Linear progress fill must keep fixed full-track width: w_zero={w_zero:.1}, track={track_w:.1}"
+    );
     // Pump 13 rapid steps (0 -> 52%) at 33ms spacing
     for _ in 0..13 {
         app.press("text:StepProgress").unwrap();
@@ -5891,10 +5921,11 @@ fn v090_expanded_rail_snap_progress_streaming_star_card_and_popup_scrollbar() {
         .size
         .width
         .0;
+    let l_mid = linear_now(&mut app);
     let c_mid = circ_now(&mut app);
     assert!(
-        w_mid > track_w * 0.45 && w_mid < track_w * 0.65,
-        "Streaming Linear progress must advance live to ~52% (track={track_w:.1}, w_zero={w_zero:.1}, w_mid={w_mid:.1})"
+        (w_mid - track_w).abs() <= 1.0 && (48.0..=56.0).contains(&l_mid),
+        "Streaming Linear progress must advance live to ~52% with 0 layout width change (track={track_w:.1}, w_mid={w_mid:.1}, l_mid={l_mid:.1})"
     );
     assert!(
         (48.0..=56.0).contains(&c_mid),
@@ -5914,10 +5945,11 @@ fn v090_expanded_rail_snap_progress_streaming_star_card_and_popup_scrollbar() {
         .size
         .width
         .0;
+    let l_full = linear_now(&mut app);
     let c_full = circ_now(&mut app);
     assert!(
-        w_full > track_w * 0.95 && c_full >= 98.0,
-        "Streaming Linear & Circular progress must reach 100% (w_full={w_full:.1}/{track_w:.1}, c_full={c_full:.1})"
+        (w_full - track_w).abs() <= 1.0 && l_full >= 98.0 && c_full >= 98.0,
+        "Streaming Linear & Circular progress must reach 100% with 0 layout width change (w_full={w_full:.1}/{track_w:.1}, l_full={l_full:.1}, c_full={c_full:.1})"
     );
     // Wrap 100 -> 0 immediately without lag
     app.press("text:WrapZero").unwrap();
@@ -5930,10 +5962,11 @@ fn v090_expanded_rail_snap_progress_streaming_star_card_and_popup_scrollbar() {
         .size
         .width
         .0;
+    let l_wrap = linear_now(&mut app);
     let c_wrap = circ_now(&mut app);
     assert!(
-        w_wrap < 12.0 && c_wrap <= 1.0,
-        "100 -> 0 wrap must snap cleanly to 0% on both Linear & Circular: w_wrap={w_wrap:.1}, c_wrap={c_wrap:.1}"
+        (w_wrap - track_w).abs() <= 1.0 && l_wrap <= 1.0 && c_wrap <= 1.0,
+        "100 -> 0 wrap must snap cleanly to 0% on both Linear & Circular: w_wrap={w_wrap:.1}, l_wrap={l_wrap:.1}, c_wrap={c_wrap:.1}"
     );
 
     // 3. 5-Pointed Rounded Star Card renders SVG silhouette and handles interactive press
@@ -6050,7 +6083,7 @@ fn LoopingProgressHarness() -> impl IntoElement {
 
 #[test]
 fn progress_looping_reverse_waveform_canvas_and_inactive_zero_work() {
-    let (mut app, _log) = start_with_observer::<LoopingProgressHarness>(640.0, 480.0);
+    let (mut app, log) = start_with_observer::<LoopingProgressHarness>(640.0, 480.0);
     let track_w = app
         .screen()
         .layout("id:progress-linear-track")
@@ -6060,18 +6093,25 @@ fn progress_looping_reverse_waveform_canvas_and_inactive_zero_work() {
         .size
         .width
         .0;
-    let linear_pct = |app: &mut Headless| -> f32 {
-        let fill_w = app
-            .screen()
-            .layout("id:progress-linear-fill")
-            .unwrap()
-            .expect("linear fill")
-            .bounds
-            .size
-            .width
-            .0;
-        ((fill_w - 6.0).max(0.0) / (track_w - 6.0).max(1.0) * 100.0).clamp(0.0, 100.0)
-    };
+    let fill_w = app
+        .screen()
+        .layout("id:progress-linear-fill")
+        .unwrap()
+        .expect("linear fill")
+        .bounds
+        .size
+        .width
+        .0;
+    assert!(
+        (fill_w - track_w).abs() <= 1.0,
+        "Looping Linear fill must keep fixed full-track width (zero Taffy reflow): fill={fill_w:.1}, track={track_w:.1}"
+    );
+    let has_gpu_loop = log.lock().unwrap().iter().any(|b| b.infinite_loops > 0);
+    assert!(
+        has_gpu_loop,
+        "Looping Linear ProgressIndicator must run native GPU infinite keyframe loop on translateX"
+    );
+
     let circ_pct = |app: &mut Headless| -> f32 {
         app.screen()
             .accessibility(Some("id:progress-circular"))
@@ -6084,50 +6124,48 @@ fn progress_looping_reverse_waveform_canvas_and_inactive_zero_work() {
     };
 
     // t = 0ms: starts near 0%
-    let l0 = linear_pct(&mut app);
     let c0 = circ_pct(&mut app);
     assert!(
-        l0 <= 8.0 && c0 <= 8.0,
-        "Looping progress must start near 0%: linear={l0:.1}%, circular={c0:.1}%"
+        c0 <= 8.0,
+        "Looping circular progress must start near 0%: circular={c0:.1}%"
     );
 
-    // t = 500ms: rising mid-phase on FastOutSlowIn (`0 -> 1`)
+    // t = 500ms: rising mid-phase on FastOutSlowIn (`0 -> 1`) with 0 Taffy layouts triggered by Linear
+    let layouts_before = app.work_counts().unwrap().layouts;
     app.run_for(Duration::from_millis(500)).unwrap();
-    let l500 = linear_pct(&mut app);
+    let layouts_after = app.work_counts().unwrap().layouts;
+    assert_eq!(
+        layouts_after, layouts_before,
+        "Looping Linear & Circular progress must trigger 0 Taffy layout reflows during animation"
+    );
     let c500 = circ_pct(&mut app);
     assert!(
-        (30.0..=92.0).contains(&l500) && (30.0..=92.0).contains(&c500),
-        "t=500ms must be smoothly rising mid-leg: linear={l500:.1}%, circular={c500:.1}%"
+        (30.0..=92.0).contains(&c500),
+        "t=500ms must be smoothly rising mid-leg: circular={c500:.1}%"
     );
 
     // t = 1000ms: reaches 100% peak before reversing
     app.run_for(Duration::from_millis(500)).unwrap();
-    let l1000 = linear_pct(&mut app);
     let c1000 = circ_pct(&mut app);
     assert!(
-        l1000 >= 90.0 && c1000 >= 90.0,
-        "t=1000ms must peak near 100%: linear={l1000:.1}%, circular={c1000:.1}%"
+        c1000 >= 90.0,
+        "t=1000ms must peak near 100%: circular={c1000:.1}%"
     );
 
     // t = 1500ms: symmetric reverse descent (`1 -> 0`) matching t=500ms
     app.run_for(Duration::from_millis(500)).unwrap();
-    let l1500 = linear_pct(&mut app);
     let c1500 = circ_pct(&mut app);
     assert!(
-        (30.0..=92.0).contains(&l1500)
-            && (30.0..=92.0).contains(&c1500)
-            && (l1500 - l500).abs() <= 14.0
-            && (c1500 - c500).abs() <= 14.0,
-        "t=1500ms must descend symmetrically (t500=({l500:.1},{c500:.1}), t1500=({l1500:.1},{c1500:.1}))"
+        (30.0..=92.0).contains(&c1500) && (c1500 - c500).abs() <= 14.0,
+        "t=1500ms must descend symmetrically (t500={c500:.1}, t1500={c1500:.1})"
     );
 
     // t = 2000ms: completes full reverse return back near 0%
     app.run_for(Duration::from_millis(500)).unwrap();
-    let l2000 = linear_pct(&mut app);
     let c2000 = circ_pct(&mut app);
     assert!(
-        l2000 <= 12.0 && c2000 <= 12.0,
-        "t=2000ms must return near 0%: linear={l2000:.1}%, circular={c2000:.1}%"
+        c2000 <= 12.0,
+        "t=2000ms must return near 0%: circular={c2000:.1}%"
     );
 
     // Covering the page suspends `PageActiveContext` -> 0 background commits/layouts/ops

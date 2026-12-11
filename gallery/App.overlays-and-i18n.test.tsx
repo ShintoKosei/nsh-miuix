@@ -128,11 +128,13 @@ describe("nsh-miuix official OS4 gallery", () => {
     await app.press("text:Third Party Licenses");
     await app.waitFor("id:subpage-layer-1");
     await app.waitFor("text:compose-miuix-ui/miuix");
-    // Depth-0 About layer stays alive underneath depth-1 License layer (true multi-depth NavStack!)
-    expect(app.layout("id:subpage-layer-0")).not.toBeNull();
+    // Depth-0 About layer enters `.hidden()` dormancy while fully covered by depth-1 License layer,
+    // then immediately restores alive with preserved state upon popping depth-1!
+    expect(app.layout("id:subpage-layer-0")).toBeNull();
     expect(app.layout("id:subpage-layer-1")).not.toBeNull();
     await app.press("label:Back");
     await app.waitFor("id:subpage-layer-1", { state: "gone" });
+    expect(app.layout("id:subpage-layer-0")).not.toBeNull();
     await app.waitFor("text:Miuix for NSH");
     await app.press("label:Back");
     await app.waitFor("id:subpage-layer-0", { state: "gone" });

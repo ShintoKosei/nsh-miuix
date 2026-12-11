@@ -8,6 +8,7 @@
 //!    haptic counting (user interaction increments; programmatic prop changes do not).
 
 use std::{
+    collections::HashMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -16,7 +17,7 @@ use std::{
 };
 
 use nsh_core::{
-    MountItem, Size as Viewport,
+    Filter, MountItem, NodeId, Size as Viewport, ViewStyle,
     animation::{AnimationOp, Driver},
     geometry::Edges,
     platform::Os,
@@ -25,11 +26,11 @@ use nsh_core::{
 };
 use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
-    BottomSheetEvent, CardPressFeedback, IconName, arrow_preference, bottom_sheet, button, card,
-    dialog,
+    BottomSheetEvent, CardPressFeedback, IconName, NavTransitionStyle, arrow_preference,
+    bottom_sheet, button, card, color_palette, dialog,
     foundation::motion::{FrameDriver, SpringChannel, SpringSpec},
-    icon_button, interaction_haptic_count, number_picker, reset_interaction_haptic_count, switch,
-    switch_preference, theme_scope, tooltip, top_app_bar,
+    icon_button, interaction_haptic_count, nav_stack, number_picker,
+    reset_interaction_haptic_count, switch, switch_preference, theme_scope, tooltip, top_app_bar,
 };
 use nsh_testing::{DragOptions, TouchAction, TouchPointer};
 
@@ -741,4 +742,376 @@ fn idle_zero_frame_wakeup_and_deterministic_haptics() {
         after_picker, 2,
         "user press on NumberPicker Increase must increment interaction_haptic_count by 1, got {after_picker}"
     );
+}
+
+// ── 5. Android 120fps Perf: NavStack Dormancy, Single-Canvas ColorPalette, Idle TopAppBar Blur ──
+
+fn active_backdrop_blur_count(styles: &HashMap<NodeId, ViewStyle>) -> usize {
+    styles
+        .values()
+        .filter(|st| {
+            st.effects.as_ref().is_some_and(|e| {
+                e.backdrop_filters
+                    .iter()
+                    .any(|f| matches!(*f, Filter::Blur(r) if r.0 > 0.5))
+            })
+        })
+        .count()
+}
+
+#[component]
+fn NavDormancyHarness() -> impl IntoElement {
+    let open = signal(false);
+    let base_count = signal(0_u32);
+
+    theme_scope().surface(true).child(
+        nav_stack()
+            .open(move || open.get())
+            .transition_style(NavTransitionStyle::Miuix)
+            .base(
+                view()
+                    .w_full()
+                    .h_full()
+                    .flex_col()
+                    .child(top_app_bar().title("Base Root").large(false).glass(true))
+                    .child(
+                        view()
+                            .p(px(16.0))
+                            .flex_col()
+                            .gap(px(8.0))
+                            .child(
+                                button()
+                                    .on_press(move || base_count.update(|n| *n += 1))
+                                    .child(text("Bump Base State")),
+                            )
+                            .child(
+                                button()
+                                    .on_press(move || open.set(true))
+                                    .child(text("Push Detail")),
+                            )
+                            .child(text(move || format!("base_count={}", base_count.get()))),
+                    ),
+            )
+            .child(
+                view()
+                    .w_full()
+                    .h_full()
+                    .flex_col()
+                    .child(top_app_bar().title("Detail Page").large(false).glass(true))
+                    .child(
+                        view().p(px(16.0)).child(
+                            button()
+                                .on_press(move || open.set(false))
+                                .child(text("Pop Detail")),
+                        ),
+                    ),
+            ),
+    )
+}
+
+#[test]
+fn nav_stack_covered_base_dormancy_and_android_transition_blur_pause() {
+    let styles: Arc<Mutex<HashMap<NodeId, ViewStyle>>> = Arc::new(Mutex::new(HashMap::new()));
+    let styles_cb = Arc::clone(&styles);
+    let saw_transition_gradient = Arc::new(AtomicBool::new(false));
+    let saw_tx_cb = Arc::clone(&saw_transition_gradient);
+
+    let mut app = crate::start_headless(manual_config::<NavDormancyHarness>(
+        393.0,
+        852.0,
+        Os::Android,
+    ));
+    app.observe(move |_step, batch| {
+        let mut map = styles_cb.lock().unwrap();
+        for item in &batch.items {
+            match item {
+                MountItem::ViewStyle { id, style } => {
+                    map.insert(*id, (**style).clone());
+                }
+                MountItem::Delete { id } => {
+                    map.remove(id);
+                }
+                other if format!("{other:?}").contains("top-app-bar-transition-gradient") => {
+                    saw_tx_cb.store(true, Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        }
+    });
+    app.first_render().unwrap();
+
+    // Base visible at rest with 3 Android TopAppBar masked blur bands.
+    let base_init = app
+        .screen()
+        .layout("id:nav-stack-base")
+        .unwrap()
+        .expect("nav-stack-base at rest");
+    assert!(!base_init.hidden, "nav-stack-base must be visible at rest");
+    assert_eq!(
+        active_backdrop_blur_count(&styles.lock().unwrap()),
+        3,
+        "Android resting compact TopAppBar must mount 3 blur bands"
+    );
+
+    // Mutate base state, then push detail page: during transition Android swaps to lightweight
+    // gradient; once settled, covered base applies `.hidden()` (`Display::None` + `style.hidden = true`)
+    // so Android `View.isShown()` becomes `false` and skips all covered `Backdrop` work.
+    app.press("text:Bump Base State").unwrap();
+    assert!(app.shows("base_count=1"));
+    app.press("text:Push Detail").unwrap();
+    app.wait(Duration::from_millis(650)).unwrap();
+    assert!(
+        saw_transition_gradient.load(Ordering::SeqCst),
+        "Android NavStack push/pop must swap TopAppBar to lightweight gradient during transition"
+    );
+    assert!(
+        app.screen().layout("id:nav-stack-base").unwrap().is_none(),
+        "Covered settled nav-stack-base must apply `.hidden()` dormancy (removed from active layout)"
+    );
+    assert!(
+        styles.lock().unwrap().values().any(|st| st.hidden),
+        "Covered settled nav-stack-base must keep mounted ViewStyle with hidden=true"
+    );
+    assert_eq!(
+        active_backdrop_blur_count(&styles.lock().unwrap()),
+        3,
+        "Covered base TopAppBar must unmount blur; only active detail TopAppBar mounts 3 bands"
+    );
+
+    // Pop detail page: base immediately restores visible with its live state preserved.
+    app.press("text:Pop Detail").unwrap();
+    app.wait_for_gone("id:subpage-container", Duration::from_secs(2))
+        .unwrap();
+    let base_restored = app
+        .screen()
+        .layout("id:nav-stack-base")
+        .unwrap()
+        .expect("nav-stack-base after pop");
+    assert!(
+        !base_restored.hidden && app.shows("base_count=1"),
+        "nav-stack-base must immediately restore visible upon Pop with state intact"
+    );
+}
+
+#[component]
+fn SingleCanvasPaletteHarness() -> impl IntoElement {
+    let picked = signal(SharedString::from("#3482ff"));
+    theme_scope().surface(true).child(
+        view()
+            .w_full()
+            .p(px(16.0))
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                color_palette()
+                    .value(move || Some(picked.get()))
+                    .rows(7)
+                    .hue_columns(12)
+                    .include_gray_column(true)
+                    .show_alpha(false)
+                    .show_hex(false)
+                    .on_change(move |hex: &SharedString| picked.set(hex.clone())),
+            )
+            .child(text(move || format!("picked={}", picked.get()))),
+    )
+}
+
+#[test]
+fn color_palette_single_canvas_and_accurate_color_picking() {
+    let mut app = crate::start_headless(manual_config::<SingleCanvasPaletteHarness>(
+        393.0,
+        420.0,
+        Os::Android,
+    ));
+    app.first_render().unwrap();
+
+    // Must render single canvas node instead of 98+ nested cell Views.
+    let grid_canvas = app
+        .screen()
+        .layout("id:color-palette-grid-canvas")
+        .unwrap()
+        .expect("color-palette-grid-canvas must exist");
+    assert!(
+        grid_canvas.bounds.size.width.0 > 200.0 && grid_canvas.bounds.size.height.0 >= 170.0,
+        "color-palette-grid-canvas must fill grid bounds: {:?}",
+        grid_canvas.bounds
+    );
+    let total_nodes = app.screen().layout_nodes().len();
+    assert!(
+        total_nodes < 30,
+        "ColorPalette must use a single canvas rather than 98 nested Views (got {total_nodes} total layout nodes)"
+    );
+
+    // Pick top-left cell vs lower-right cell and verify distinct colors + accurate indicator placement.
+    let grid_box = app
+        .screen()
+        .layout("id:color-palette-grid")
+        .unwrap()
+        .expect("color-palette-grid")
+        .bounds;
+    app.touch(&[TouchPointer::new(
+        1,
+        vec![
+            TouchAction::Down {
+                target: "id:color-palette-grid".into(),
+                position: Some(point(
+                    px(grid_box.size.width.0 * 0.08),
+                    px(grid_box.size.height.0 * 0.10),
+                )),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    let ind_tl = app
+        .screen()
+        .layout("id:color-palette-grid-indicator")
+        .unwrap()
+        .expect("indicator top-left")
+        .bounds;
+    assert!(
+        !app.shows("picked=#3482ff"),
+        "Picking top-left cell must emit updated hex color"
+    );
+    assert!(
+        (ind_tl.origin.x.0 - grid_box.origin.x.0) < grid_box.size.width.0 * 0.25
+            && (ind_tl.origin.y.0 - grid_box.origin.y.0) < grid_box.size.height.0 * 0.25,
+        "Indicator must move to top-left cell: ind={:?}, grid={:?}",
+        ind_tl,
+        grid_box
+    );
+
+    app.touch(&[TouchPointer::new(
+        2,
+        vec![
+            TouchAction::Down {
+                target: "id:color-palette-grid".into(),
+                position: Some(point(
+                    px(grid_box.size.width.0 * 0.85),
+                    px(grid_box.size.height.0 * 0.85),
+                )),
+            },
+            TouchAction::Up,
+        ],
+    )])
+    .unwrap();
+    let ind_br = app
+        .screen()
+        .layout("id:color-palette-grid-indicator")
+        .unwrap()
+        .expect("indicator bottom-right")
+        .bounds;
+    assert!(
+        (ind_br.origin.x.0 - grid_box.origin.x.0) > grid_box.size.width.0 * 0.65
+            && (ind_br.origin.y.0 - grid_box.origin.y.0) > grid_box.size.height.0 * 0.65,
+        "Indicator must move to lower-right cell: ind={:?}, grid={:?}",
+        ind_br,
+        grid_box
+    );
+}
+
+#[component]
+fn TopBarIdleScrollHarness() -> impl IntoElement {
+    let scroll_y = signal(0.0_f32);
+    theme_scope().surface(true).child(
+        view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .child(
+                top_app_bar()
+                    .title("Home")
+                    .large(true)
+                    .glass(true)
+                    .progressive_blur(true)
+                    .scroll_offset(move || scroll_y.get()),
+            )
+            .child(
+                view()
+                    .p(px(16.0))
+                    .flex_row()
+                    .gap(px(8.0))
+                    .child(
+                        button()
+                            .on_press(move || scroll_y.set(48.0))
+                            .child(text("Scroll Down")),
+                    )
+                    .child(
+                        button()
+                            .on_press(move || scroll_y.set(0.0))
+                            .child(text("Scroll Top")),
+                    ),
+            ),
+    )
+}
+
+#[test]
+fn top_app_bar_idle_large_title_skips_blur_and_scroll_activates_platform_bands() {
+    for (target_os, expected_bands) in [(Os::Android, 3usize), (Os::Windows, 5usize)] {
+        let styles: Arc<Mutex<HashMap<NodeId, ViewStyle>>> = Arc::new(Mutex::new(HashMap::new()));
+        let styles_cb = Arc::clone(&styles);
+
+        let mut app = crate::start_headless(manual_config::<TopBarIdleScrollHarness>(
+            393.0, 700.0, target_os,
+        ));
+        app.observe(move |_step, batch| {
+            let mut map = styles_cb.lock().unwrap();
+            for item in &batch.items {
+                match item {
+                    MountItem::ViewStyle { id, style } => {
+                        map.insert(*id, (**style).clone());
+                    }
+                    MountItem::Delete { id } => {
+                        map.remove(id);
+                    }
+                    _ => {}
+                }
+            }
+        });
+        app.first_render().unwrap();
+
+        // At scroll = 0 in large-title mode: zero offscreen blur sampling!
+        assert!(
+            app.screen()
+                .layout("id:top-app-bar-idle-underlay")
+                .unwrap()
+                .is_some()
+                && app
+                    .screen()
+                    .layout("id:top-app-bar-progressive-blur")
+                    .unwrap()
+                    .is_none(),
+            "{target_os:?}: large TopAppBar at scroll=0 must skip progressive blur stack"
+        );
+        assert_eq!(
+            active_backdrop_blur_count(&styles.lock().unwrap()),
+            0,
+            "{target_os:?}: large TopAppBar at scroll=0 must mount 0 backdrop_blur views"
+        );
+
+        // Once scrolled down: immediately activates platform-tuned masked blur stack (3 on Android, 5 on Windows).
+        app.press("text:Scroll Down").unwrap();
+        app.wait(Duration::from_millis(240)).unwrap();
+        assert!(
+            app.screen()
+                .layout("id:top-app-bar-progressive-blur")
+                .unwrap()
+                .is_some(),
+            "{target_os:?}: scrolled TopAppBar must activate progressive blur stack"
+        );
+        assert_eq!(
+            active_backdrop_blur_count(&styles.lock().unwrap()),
+            expected_bands,
+            "{target_os:?}: scrolled TopAppBar must mount exactly {expected_bands} blur bands"
+        );
+
+        // Scrolling back to top tears down blur layers cleanly back to 0.
+        app.press("text:Scroll Top").unwrap();
+        app.wait(Duration::from_millis(240)).unwrap();
+        assert_eq!(
+            active_backdrop_blur_count(&styles.lock().unwrap()),
+            0,
+            "{target_os:?}: returning to scroll=0 must unmount offscreen blur bands"
+        );
+    }
 }

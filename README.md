@@ -12,6 +12,7 @@ A safe Rust UI component library built as a single [nshm](https://nsh.dev/docs/n
 [![NSH](https://img.shields.io/badge/NSH-0.9-16A34A)](https://nsh.dev)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%7C%201.97%2B-DEA584?logo=rust&logoColor=white)](https://github.com/ShintoKosei/nsh-miuix)
 [![Docs](https://img.shields.io/badge/Docs-nsh--miuix.8526.nl-3482FF)](https://nsh-miuix.8526.nl)
+[![Agent Skill](https://img.shields.io/badge/Agent_Skill-skills%2Fnsh--miuix-8B5CF6)](skills/nsh-miuix/SKILL.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
 
 <br clear="right" />
@@ -42,6 +43,7 @@ A safe Rust UI component library built as a single [nshm](https://nsh.dev/docs/n
 - **Closed-Form Physics Springs**: Exact Folme (`ω = 2π / r`, `k = ω²`) and Compose spring channels preserving instantaneous velocity across mid-flight interruptions, paired with real element-own Gaussian blur transitions (`GlassTransformPopup` & `GlassDropdownPopup`).
 - **Three-Tier Tokens & Monet HCT Palettes**: 53 semantic Miuix Light/Dark tokens (`Colors.kt`), subtree `ThemeScope` overrides, spring-animated `globalScale`, and runtime Monet dynamic color generation (`8` key color seeds × `10` `PaletteStyle` variants × `Spec2021 / Spec2025 / Spec2026`).
 - **580 Variable Symbols & Bundled Full MiSans**: Built-in `miuix-icons-symbol` TrueType contour decoder supporting continuous variable weight (`wght = 150..700`), paired with bundled 4-weight full Simplified Chinese + Latin `MiSans` WOFF2 fonts (zero system font fallback).
+- **Built-in Agent Skill (`skills/nsh-miuix`)**: Ships an official specification skill package so coding agents (Claude Code, Codex, Cursor, Gemini, etc.) can load it with a single command and naturally pick up `ThemeScope`, 50+ component Props/Event signatures, three-tier tokens, Monet palettes, and NSH 0.9 conventions without verbose manual prompts.
 
 ---
 
@@ -100,6 +102,16 @@ To share the exact Miuix palette with Tailwind utility classes (`bg-background`,
   }
 }
 ```
+
+### Agent Skill (Natural AI Coding Support)
+
+This repository includes a maintained skill package at [`skills/nsh-miuix/SKILL.md`](skills/nsh-miuix/SKILL.md) for Claude Code, Codex, Cursor, Gemini, and other Agent Skills–compatible tools:
+
+```sh
+npx skills add ShintoKosei/nsh-miuix
+```
+
+Once installed, coding agents naturally follow `nsh-miuix` patterns in new projects — including zero-bridge `<ScrollSync>` header coupling, three-tier design token overrides, Monet HCT configuration, and idiomatic TSX / Rust component builders — without needing hand-written reference prompts.
 
 ---
 
@@ -217,22 +229,12 @@ cargo fmt --check
 cargo test
 
 # Regenerate themes/default.json after modifying design tokens
-NSH_MIUIX_WRITE=1 cargo test --test tokens
+NSH_MIUIX_WRITE=1 cargo test --test integration tokens
 
 # Headless gallery E2E tests
 cd gallery
 nsh check
 nsh test
-```
-
----
-
-## Agent Skill
-
-Install the official `nsh-miuix` skill so AI coding agents know `ThemeScope`, the 50+ exported components, three-tier tokens, Monet HCT configuration, and NSH 0.9 conventions out of the box:
-
-```sh
-npx skills add ShintoKosei/nsh-miuix
 ```
 
 ---

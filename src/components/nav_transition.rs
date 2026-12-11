@@ -51,8 +51,8 @@ use crate::{
         scroll_area::{ScrollActivityContext, overscroll_damped},
     },
     foundation::motion::{
-        EASE_DECELERATE, EASE_FAST_OUT_EXTRA_SLOW_IN, MotionTokens, PageActiveContext,
-        compose_spring,
+        EASE_DECELERATE, EASE_FAST_OUT_EXTRA_SLOW_IN, MotionTokens, NavTransitioningContext,
+        PageActiveContext, compose_spring,
     },
     theme::{provide_gated_scale, semantic::SURFACE, theme},
 };
@@ -592,14 +592,29 @@ pub fn NavStack(props: NavStackProps, cx: Scope<NavStackEvent>) -> impl IntoElem
     });
 
     let parent_active = use_context::<PageActiveContext>();
+    let parent_nav_tx = use_context::<NavTransitioningContext>();
     let nav_base_active = computed(move || {
         (!mounted.get() || closing.get() || swiping.get())
             && parent_active.is_none_or(|p| p.0.get())
     });
     let nav_top_active =
         computed(move || open.get() && !closing.get() && parent_active.is_none_or(|p| p.0.get()));
+    let nav_transitioning = computed(move || {
+        transitioning.get()
+            || swiping.get()
+            || closing.get()
+            || parent_nav_tx.is_some_and(|p| p.0.get())
+    });
+    // Dormancy gate for the completely obscured base page: keeps the Rust/TSX tree and
+    // scroll offsets 100% alive while flipping Android `View.isShown()` to `false` so every
+    // covered `Backdrop` short-circuits in `onPreDraw` with zero display-list re-recording.
+    // Restores immediately on frame 0 of closing, SwipeBack, or predictive back.
+    let is_fully_covered = computed(move || {
+        open.get() && mounted.get() && !transitioning.get() && !swiping.get() && !closing.get()
+    });
     provide_context(NavStackBaseActive(nav_base_active));
     provide_context(PageActiveContext(nav_base_active));
+    provide_context(NavTransitioningContext(nav_transitioning));
 
     let edge_shadow = vec![BoxShadow {
         offset_x: px(-8.0),
@@ -651,6 +666,7 @@ pub fn NavStack(props: NavStackProps, cx: Scope<NavStackEvent>) -> impl IntoElem
                         PointerEvents::Auto
                     }
                 })
+                .style_when(move || is_fully_covered.get(), |s| s.hidden())
                 .bind_translate_x(&base_tx)
                 .bind_scale(&base_scale)
                 .child(props.base.place(|s| s)),

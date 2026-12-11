@@ -22,7 +22,7 @@ use crate::{
     components::{scaffold::ScaffoldContentContext, scroll_area::ScrollHeaderContext},
     foundation::{
         icon::provide_text_color,
-        motion::{MotionTokens, PageActiveContext},
+        motion::{MotionTokens, NavTransitioningContext, PageActiveContext},
         responsive::is_wide_screen,
         typography::{line_height, medium},
     },
@@ -99,6 +99,7 @@ static NEXT_TOP_BAR_ID: AtomicU64 = AtomicU64::new(1);
 pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let my_bar_id = NEXT_TOP_BAR_ID.fetch_add(1, Ordering::Relaxed);
     let page_active_ctx = use_context::<PageActiveContext>();
+    let nav_tx_ctx = use_context::<NavTransitioningContext>();
     provide_text_color();
     let t = theme();
     let title = props.title;
@@ -468,39 +469,43 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 }))
         }));
 
-    // Smooth scroll-reactive glass fade on iOS: hides foggy veil over resting large-title top
-    // background at scroll=0, then smoothly reveals full 30pt ThinMaterial blur once scrolled.
-    let ios_blur_visible = computed(move || {
+    // Smooth scroll-reactive glass visibility across ALL platforms (`GlassTopAppBar.kt`):
+    // skips offscreen blur sampling at resting large-title top (`scroll = 0`, solid `SURFACE`
+    // underneath) and smoothly fades blur in over 180ms once content scrolls underneath.
+    let top_blur_visible = computed(move || {
         !effective_large() || is_scrolled_memo.get() || settled_collapse.get() > 0.02
     });
-    let ios_blur_alpha = animated_value(if ios_blur_visible.get_untracked() {
+    let top_blur_alpha = animated_value(if top_blur_visible.get_untracked() {
         1.0
     } else {
         0.0
     });
-    let first_ios_blur = stored(true);
+    let first_top_blur = stored(true);
     effect(move || {
-        let show = ios_blur_visible.get();
-        if first_ios_blur.get() {
-            first_ios_blur.replace(false);
+        let show = top_blur_visible.get();
+        if first_top_blur.get() {
+            first_top_blur.replace(false);
             return;
         }
-        let target = if show { 1.0 } else { 0.0 };
         untracked(|| {
-            if reduce_motion() {
-                ios_blur_alpha.set(target);
+            if !show {
+                top_blur_alpha.set(0.0);
+            } else if reduce_motion() {
+                top_blur_alpha.set(1.0);
             } else {
-                let _ = ios_blur_alpha.timing(target, 180.0, Easing::EaseOut);
+                top_blur_alpha.set(0.0);
+                let _ = top_blur_alpha.timing(1.0, 180.0, Easing::EaseOut);
             }
         });
     });
 
     // Platform-split progressive blur (`GlassTopAppBar.kt` + `nsh-platform-ios/src/visual.rs`):
-    // - iOS/iPadOS (`os() == Os::Ios`): single unmasked full-size 30pt `BackdropMaterial::Thin`
-    //   (no `mask_linear`, no 16 narrow slices) + light/dark guide tint + soft `SURFACE` gradient,
-    //   faded smoothly via `ios_blur_alpha` when scrolled or compact.
-    // - All other platforms (Web, Android, Windows, Linux, macOS): 5 full-size `mask_linear`
-    //   layers with `BandOverhang = 10px` and `safe_area().top` status-bar proportion compensation.
+    // - Covered/inactive pages (`!page_active`) & Android NavStack transitions (`~300ms`):
+    //   skip all `.backdrop_blur` nodes to avoid redundant offscreen `Backdrop` re-recording.
+    // - Resting large-title top (`!top_blur_visible`): skip offscreen blur over pure `SURFACE`.
+    // - iOS/iPadOS (`os() == Os::Ios`): single unmasked full-size 30pt `BackdropMaterial::Thin`.
+    // - Android (`os() == Os::Android`): 3 variance-aligned `mask_linear` bands (40% fewer FBOs).
+    // - Web / Windows / Linux / macOS: 5 full-size `mask_linear` bands with `BandOverhang = 10px`.
     let blur_underlay = dynamic(move || {
         if chromeless.get() {
             return view()
@@ -512,6 +517,33 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         let glass = is_glass();
         let enable_blur = progressive_blur.get();
         if glass && enable_blur {
+            let page_active = page_active_ctx.is_none_or(|p| p.0.get());
+            let is_android = nsh_core::element::os() == nsh_core::platform::Os::Android;
+            let android_transitioning = is_android && nav_tx_ctx.is_some_and(|c| c.0.get());
+            if !page_active || android_transitioning {
+                return view()
+                    .test_id("top-app-bar-transition-gradient")
+                    .absolute()
+                    .inset_0()
+                    .w_full()
+                    .pointer_events(PointerEvents::None)
+                    .bg_linear_to_b()
+                    .gradient_from(move || t.color(SURFACE).opacity(0.92))
+                    .gradient_via(move || t.color(SURFACE).opacity(0.60))
+                    .gradient_via_position(percentage(0.48))
+                    .gradient_to(move || t.color(SURFACE).opacity(0.0))
+                    .into_element();
+            }
+            if !top_blur_visible.get() {
+                return view()
+                    .test_id("top-app-bar-idle-underlay")
+                    .absolute()
+                    .inset_0()
+                    .w_full()
+                    .pointer_events(PointerEvents::None)
+                    .into_element();
+            }
+
             if nsh_core::element::os() == nsh_core::platform::Os::Ios {
                 return view()
                     .test_id("top-app-bar-ios-blur")
@@ -519,7 +551,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                     .inset_0()
                     .w_full()
                     .pointer_events(PointerEvents::None)
-                    .bind_opacity(&ios_blur_alpha)
+                    .bind_opacity(&top_blur_alpha)
                     .child(
                         view()
                             .test_id("top-app-bar-ios-blur-layer")
@@ -552,15 +584,22 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                     .into_element();
             }
 
-            // Unified 5-layer `mask_linear` progressive blur across Web, Android, Windows, Linux, macOS.
+            // 3 variance-aligned `mask_linear` bands on Android; 5 bands on Web & Desktop.
             const BAND_OVERHANG: f32 = 10.0;
-            const MASK_LAYERS: [(f32, f32, f32); 5] = [
+            const ANDROID_MASK_LAYERS: [(f32, f32, f32); 3] =
+                [(5.0, 0.56, 1.00), (12.0, 0.30, 0.76), (21.0, 0.08, 0.48)];
+            const DESKTOP_WEB_MASK_LAYERS: [(f32, f32, f32); 5] = [
                 (3.0, 0.62, 1.00),
                 (6.0, 0.46, 0.88),
                 (10.0, 0.30, 0.74),
                 (15.0, 0.16, 0.58),
                 (21.0, 0.06, 0.42),
             ];
+            let layers: &[(f32, f32, f32)] = if is_android {
+                &ANDROID_MASK_LAYERS
+            } else {
+                &DESKTOP_WEB_MASK_LAYERS
+            };
             let black = Hsla::from(rgba(0x000000ff));
             let transparent = Hsla::from(rgba(0x00000000));
             let sa_top = safe_area().top.0.max(0.0);
@@ -577,7 +616,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 .inset_0()
                 .w_full()
                 .pointer_events(PointerEvents::None);
-            for (radius, hold, fade_end) in MASK_LAYERS {
+            for &(radius, hold, fade_end) in layers {
                 let h_stop = map_stop(hold);
                 let f_stop = map_stop(fade_end).max(h_stop);
                 blur_stack = blur_stack.child(
@@ -606,6 +645,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 .inset_0()
                 .w_full()
                 .pointer_events(PointerEvents::None)
+                .bind_opacity(&top_blur_alpha)
                 .child(blur_stack)
                 .child(
                     view()

@@ -770,7 +770,9 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                 };
                 let black = Hsla::from(rgba(0x000000ff));
                 let transparent = Hsla::from(rgba(0x00000000));
-                // 5 variance-stacked bands whose combined peak matches `r_val` with zero hard edge.
+                // 3 variance-stacked Gaussian bands on Android (40% fewer FBOs); 5 bands on Web/Desktop.
+                const ANDROID_MASK_BANDS: [(f32, f32, f32); 3] =
+                    [(0.22, 0.36, 0.00), (0.50, 0.64, 0.24), (0.82, 0.90, 0.52)];
                 const MASK_BANDS: [(f32, f32, f32); 5] = [
                     (0.12, 0.25, 0.00),
                     (0.24, 0.42, 0.12),
@@ -778,6 +780,11 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     (0.56, 0.74, 0.42),
                     (0.76, 0.90, 0.58),
                 ];
+                let bands: &[(f32, f32, f32)] = if os() == Os::Android {
+                    &ANDROID_MASK_BANDS
+                } else {
+                    &MASK_BANDS
+                };
                 let mut blur_stack = view()
                     .test_id("blur-surface-progressive-mask")
                     .absolute()
@@ -789,7 +796,7 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     let (bw, bh) = box_size.get();
                     let axis_len = if is_horizontal { bw } else { bh }.max(40.0);
                     let content_scale = axis_len / (axis_len + BAND_OVERHANG);
-                    for (r_frac, hold_lvl, end_lvl) in MASK_BANDS {
+                    for &(r_frac, hold_lvl, end_lvl) in bands {
                         let r = (r_val * r_frac).max(0.8);
                         let hold_u = (stop_at(hold_lvl) * content_scale).clamp(0.0, 1.0);
                         let end_u = (stop_at(end_lvl) * content_scale)

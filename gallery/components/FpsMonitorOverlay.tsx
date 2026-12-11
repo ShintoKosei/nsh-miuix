@@ -123,11 +123,10 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
     left: posX(),
     top: posY(),
     pointerEvents: "auto" as const,
-    backgroundColor: isDark() ? "rgba(38, 38, 44, 0.84)" : "rgba(240, 240, 245, 0.82)",
+    backgroundColor: isDark() ? "rgba(32, 32, 38, 0.90)" : "rgba(245, 245, 250, 0.92)",
     borderColor: isDark() ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.10)",
     borderWidth: 1,
     borderRadius: 999,
-    backdropFilter: "blur(20px)",
     boxShadow: "0 4px 12px rgba(0, 0, 0, 0.16)",
   }));
 

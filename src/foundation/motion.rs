@@ -30,6 +30,13 @@ use crate::theme::{Theme, seeds::DURATION};
 #[derive(Clone, Copy)]
 pub(crate) struct PageActiveContext(pub Memo<bool>);
 
+/// Reactive context provided by [`crate::NavStack`] indicating that an enclosing
+/// navigation stack is actively pushing, popping, or being swiped/back-dragged.
+/// Android `TopAppBar` reads this to temporarily swap offscreen `backdrop_blur`
+/// sampling for a lightweight `SURFACE` gradient during the ~300ms transition.
+#[derive(Clone, Copy)]
+pub(crate) struct NavTransitioningContext(pub Memo<bool>);
+
 /// Miuix `FastOutSlowInEasing` (`cubic-bezier(0.4, 0, 0.2, 1)`).
 pub const EASE_STANDARD: Easing = Easing::Bezier(0.4, 0.0, 0.2, 1.0);
 /// Smooth deceleration curve approximating Miuix `DecelerateEasing(1.5)` via cubic-Bezier.
