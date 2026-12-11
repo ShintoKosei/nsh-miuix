@@ -79,7 +79,7 @@ jobs:
       crate_size_kb: ${{ steps.pkg.outputs.crate_size_kb }}
       crate_files: ${{ steps.pkg.outputs.crate_files }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -158,7 +158,7 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -188,7 +188,7 @@ jobs:
       bundle_size_kb: ${{ steps.web.outputs.bundle_size_kb }}
       web_total_kb: ${{ steps.web.outputs.web_total_kb }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
