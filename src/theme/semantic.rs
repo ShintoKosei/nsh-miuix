@@ -134,18 +134,18 @@ tokens! {
     /// OS4 frosted glass Dialog / BottomSheet surface fill (high-luminance frosted white light so
     /// `#f0f0f0` Cancel buttons and `TextField` inputs have crisp boundaries, aligned with `Colors.kt:372`).
     DIALOG_GLASS_BACKGROUND: Color = "dialog-glass-background" => |t| t.light_dark_css("rgba(255, 255, 255, 0.94)", "rgba(44, 44, 48, 0.90)"),
-    /// OS4 Glass floating navigation bar frosted capsule fill (`PuredThinGlass`).
-    GLASS_NAV_BAR_BACKGROUND: Color = "glass-nav-bar-background" => |t| t.light_dark_css("rgba(255, 255, 255, 0.74)", "rgba(38, 38, 42, 0.74)"),
-    /// OS4 Glass floating navigation bar inset concentric active capsule fill.
-    GLASS_NAV_INDICATOR_BACKGROUND: Color = "glass-nav-indicator-background" => |t| t.light_dark_css("rgba(0, 0, 0, 0.06)", "rgba(255, 255, 255, 0.14)"),
-    /// OS4 Glass floating navigation bar pressed active capsule fill.
-    GLASS_NAV_INDICATOR_PRESSED: Color = "glass-nav-indicator-pressed" => |t| t.light_dark_css("rgba(0, 0, 0, 0.14)", "rgba(255, 255, 255, 0.24)"),
+    /// OS4 Glass floating navigation bar frosted capsule fill (`PuredThinGlass`, `GlassMaterials.kt:15-29`).
+    GLASS_NAV_BAR_BACKGROUND: Color = "glass-nav-bar-background" => |t| t.light_dark_css("rgba(255, 255, 255, 0.46)", "rgba(36, 36, 40, 0.50)"),
+    /// OS4 Glass floating navigation bar inset concentric active capsule fill (`GlassNavigationBar.kt:185-187`).
+    GLASS_NAV_INDICATOR_BACKGROUND: Color = "glass-nav-indicator-background" => |t| t.light_dark_css("rgba(0, 0, 0, 0.06)", "rgba(255, 255, 255, 0.12)"),
+    /// OS4 Glass floating navigation bar pressed active capsule fill (`GlassNavigationBar.kt:192-194`).
+    GLASS_NAV_INDICATOR_PRESSED: Color = "glass-nav-indicator-pressed" => |t| t.light_dark_css("rgba(0, 0, 0, 0.16)", "rgba(255, 255, 255, 0.26)"),
     /// OS4 Glass translucent card / surface fill.
     GLASS_SURFACE_BACKGROUND: Color = "glass-surface-background" => |t| t.light_dark_css("rgba(255, 255, 255, 0.56)", "rgba(38, 38, 42, 0.56)"),
-    /// OS4 Glass specular rim highlight edge stroke.
-    GLASS_EDGE_STROKE: Color = "glass-edge-stroke" => |t| t.light_dark_css("rgba(255, 255, 255, 0.76)", "rgba(255, 255, 255, 0.18)"),
-    /// OS4 Glass floating ambient shadow (`GlassShadows.Float`).
-    GLASS_FLOAT_SHADOW: Color = "glass-float-shadow" => |t| t.light_dark_css("rgba(0, 0, 0, 0.10)", "rgba(0, 0, 0, 0.42)"),
+    /// OS4 Glass specular rim highlight edge stroke (`GlassEdgeStrokes.MiddleLight`, `EdgeStroke.kt:157`).
+    GLASS_EDGE_STROKE: Color = "glass-edge-stroke" => |t| t.light_dark_css("rgba(255, 255, 255, 0.62)", "rgba(255, 255, 255, 0.14)"),
+    /// OS4 Glass floating ambient shadow (`GlassShadows.Float`, `GlassShadow.kt:32, 52`).
+    GLASS_FLOAT_SHADOW: Color = "glass-float-shadow" => |t| t.light_dark_css("rgba(0, 0, 0, 0.05)", "rgba(0, 0, 0, 0.22)"),
     /// Alpha slider checkerboard light tile (`#cccccc`, exact `ColorPicker.kt`).
     CHECKERBOARD_LIGHT: Color = "checkerboard-light" => |t| t.css("#cccccc"),
     /// Alpha slider checkerboard dark tile (`#aaaaaa`, exact `ColorPicker.kt`).

@@ -24,7 +24,7 @@ use nsh_core::{
 use crate::{
     components::{nav_transition::HorizontalLockGuard, scroll_area::overscroll_damped},
     foundation::{
-        drag_pill::{DragSlot, GlassDragPill},
+        drag_pill::{DragSlot, GlassDragPill, glass_nav_indicator_fill},
         icon::provide_text_color,
         motion::{FrameDriver, MotionTokens, SpringChannel, SpringSpec},
         press::PressController,
@@ -34,10 +34,9 @@ use crate::{
         TRANSPARENT,
         seeds::SPACING,
         semantic::{
-            GLASS_EDGE_STROKE, GLASS_NAV_BAR_BACKGROUND, GLASS_NAV_INDICATOR_BACKGROUND,
-            GLASS_NAV_INDICATOR_PRESSED, ON_PRIMARY, ON_SURFACE, ON_SURFACE_VARIANT_SUMMARY,
-            OPACITY_DISABLED, OUTLINE, PRIMARY, RADIUS_FULL, RADIUS_MD, RADIUS_SM, SURFACE,
-            SURFACE_CONTAINER, TEXT_BODY1, TEXT_BODY2,
+            GLASS_EDGE_STROKE, GLASS_NAV_BAR_BACKGROUND, ON_PRIMARY, ON_SURFACE,
+            ON_SURFACE_VARIANT_SUMMARY, OPACITY_DISABLED, OUTLINE, PRIMARY, RADIUS_FULL, RADIUS_MD,
+            RADIUS_SM, SURFACE, SURFACE_CONTAINER, TEXT_BODY1, TEXT_BODY2,
         },
         theme,
     },
@@ -469,13 +468,7 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
         3.0,
         Some("tab-row-glass-indicator"),
         move || mode.get() == TabRowVariant::GlassSegmented,
-        move || {
-            if drag_pill.pressed.get() || drag_pill.dragging.get() {
-                t.color(GLASS_NAV_INDICATOR_PRESSED)
-            } else {
-                t.color(GLASS_NAV_INDICATOR_BACKGROUND)
-            }
-        },
+        move || glass_nav_indicator_fill(t, drag_pill.pressed.get() || drag_pill.dragging.get()),
     );
 
     let is_adaptive = move || mode.get().is_adaptive_scrollable();
@@ -549,11 +542,22 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
             TabRowVariant::Glass | TabRowVariant::GlassNeutral => t.eval_color(&TRANSPARENT),
         })
         .style_when(
-            move || mode.get() == TabRowVariant::GlassSegmented,
+            move || mode.get() == TabRowVariant::GlassSegmented && !t.is_dark(),
             move |s| {
-                s.backdrop_blur(px(22.0))
-                    .backdrop_saturate(1.35)
-                    .border(px(1.0))
+                s.backdrop_blur(px(20.0))
+                    .backdrop_saturate(1.80)
+                    .backdrop_brightness(1.05)
+                    .border(px(0.8))
+                    .border_color(move || t.color(GLASS_EDGE_STROKE))
+            },
+        )
+        .style_when(
+            move || mode.get() == TabRowVariant::GlassSegmented && t.is_dark(),
+            move |s| {
+                s.backdrop_blur(px(20.0))
+                    .backdrop_saturate(1.60)
+                    .backdrop_brightness(0.96)
+                    .border(px(0.8))
                     .border_color(move || t.color(GLASS_EDGE_STROKE))
             },
         )
@@ -610,7 +614,7 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
         .on_responder_grant(move |ev: &ResponderEvent| {
             if mode.get_untracked().supports_drag_scrub() {
                 let start_local = ev.location.x.0 - ev.gesture.delta.x.0;
-                drag_pill.on_drag_start_local(start_local, ev.gesture.delta.x.0);
+                drag_pill.on_drag_start_local(start_local, ev.gesture.delta.x.0, Some(ev.page.x.0));
             } else if can_overflow_scroll() {
                 scroll_driver.stop();
                 inertia_active.replace(false);

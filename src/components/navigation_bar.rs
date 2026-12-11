@@ -15,9 +15,12 @@ use nsh_base::button as base_button;
 use nsh_core::{PanActivation, element::animated_value, prelude::*};
 
 use crate::{
-    components::scaffold::{PagerProgressContext, ScaffoldContentContext},
+    components::{
+        nav_transition::HorizontalLockGuard,
+        scaffold::{PagerProgressContext, ScaffoldContentContext},
+    },
     foundation::{
-        drag_pill::{DragSlot, GlassDragPill},
+        drag_pill::{DragSlot, GlassDragPill, glass_nav_indicator_fill},
         icon::{IconName, icon_view, provide_text_color},
         motion::{EASE_NAV_CONTENT, FrameDriver, SpringChannel, SpringSpec},
         press::PressController,
@@ -25,8 +28,7 @@ use crate::{
     },
     theme::{
         semantic::{
-            DIVIDER_LINE, GLASS_EDGE_STROKE, GLASS_NAV_BAR_BACKGROUND,
-            GLASS_NAV_INDICATOR_BACKGROUND, GLASS_NAV_INDICATOR_PRESSED, ON_SURFACE,
+            DIVIDER_LINE, GLASS_EDGE_STROKE, GLASS_NAV_BAR_BACKGROUND, ON_SURFACE,
             ON_SURFACE_CONTAINER, PRIMARY, RADIUS_FULL, SURFACE, SURFACE_CONTAINER, TEXT_FOOTNOTE2,
         },
         theme,
@@ -127,6 +129,7 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
     let has_trailing = computed(move || trailing_action.get().is_some());
 
     let drag_pill = GlassDragPill::new(48.0);
+    let hlock = HorizontalLockGuard::new();
     let items_meta = stored(Vec::<NavItemMeta>::new());
     let pager_progress = use_context::<PagerProgressContext>();
     if let Some(pager) = pager_progress {
@@ -207,12 +210,21 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         });
     });
 
-    let capsule_shadow = vec![BoxShadow {
+    // Exact `GlassShadows.Float` (`GlassShadow.kt:32, 52`): soft 0-offset 24dp halo (`5%` light).
+    let capsule_shadow_light = vec![BoxShadow {
         offset_x: px(0.0),
-        offset_y: px(6.0),
+        offset_y: px(0.0),
         blur: px(24.0),
         spread: px(0.0),
-        color: rgba(0x0000001e).into(),
+        color: rgba(0x0000000d).into(),
+        inset: false,
+    }];
+    let capsule_shadow_dark = vec![BoxShadow {
+        offset_x: px(0.0),
+        offset_y: px(0.0),
+        blur: px(24.0),
+        spread: px(0.0),
+        color: rgba(0x00000038).into(),
         inset: false,
     }];
 
@@ -221,13 +233,7 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         3.0,
         Some("glass-nav-bar-indicator"),
         move || floating.get() && glass.get(),
-        move || {
-            if drag_pill.pressed.get() || drag_pill.dragging.get() {
-                t.color(GLASS_NAV_INDICATOR_PRESSED)
-            } else {
-                t.color(GLASS_NAV_INDICATOR_BACKGROUND)
-            }
-        },
+        move || glass_nav_indicator_fill(t, drag_pill.pressed.get() || drag_pill.dragging.get()),
     );
 
     let rail_inset = move || {
@@ -253,7 +259,7 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         .style_when(
             move || floating.get() && glass.get() && t.is_os4(),
             move |s| {
-                s.border(px(1.0))
+                s.border(px(0.8))
                     .border_color(move || t.color(GLASS_EDGE_STROKE))
             },
         )
@@ -338,13 +344,31 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
                 t.color(NAV_BAR_FLOATING_BACKGROUND)
             }
         })
+        // Exact `PuredThinGlass` (`GlassMaterials.kt:15-29`): 20dp blur + luminous saturation lift
+        // so scrolled colorful content glows transparently through the thin frosted capsule.
         .style_when(
-            move || floating.get() && glass.get() && t.is_os4(),
-            move |s| s.backdrop_blur(px(22.0)).backdrop_saturate(1.35),
+            move || floating.get() && glass.get() && t.is_os4() && !t.is_dark(),
+            |s| {
+                s.backdrop_blur(px(20.0))
+                    .backdrop_saturate(1.80)
+                    .backdrop_brightness(1.05)
+            },
         )
         .style_when(
-            move || floating.get(),
-            move |s| s.shadow(capsule_shadow.clone()),
+            move || floating.get() && glass.get() && t.is_os4() && t.is_dark(),
+            |s| {
+                s.backdrop_blur(px(20.0))
+                    .backdrop_saturate(1.60)
+                    .backdrop_brightness(0.96)
+            },
+        )
+        .style_when(
+            move || floating.get() && !t.is_dark(),
+            move |s| s.shadow(capsule_shadow_light.clone()),
+        )
+        .style_when(
+            move || floating.get() && t.is_dark(),
+            move |s| s.shadow(capsule_shadow_dark.clone()),
         )
         .flex_row()
         .items_center()
@@ -352,7 +376,9 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         .gap(px(0.0))
         .pointer_events(PointerEvents::Auto)
         .on_touch(move |ev: &nsh_core::TouchEvent| {
-            if !(floating.get_untracked() && glass.get_untracked()) {
+            let fg_glass = floating.get_untracked() && glass.get_untracked();
+            hlock.on_touch(ev.phase, fg_glass);
+            if !fg_glass {
                 return;
             }
             match ev.phase {
@@ -375,13 +401,15 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
         )
         .keep_touches(true)
         .on_responder_grant(move |ev: &ResponderEvent| {
+            hlock.hold();
             let start_local_x = ev.location.x.0 - ev.gesture.delta.x.0;
-            drag_pill.on_drag_start_local(start_local_x, ev.gesture.delta.x.0);
+            drag_pill.on_drag_start_local(start_local_x, ev.gesture.delta.x.0, Some(ev.page.x.0));
         })
         .on_responder_move(move |ev: &ResponderEvent| {
             drag_pill.on_drag_move_local(ev.gesture.delta.x.0);
         })
         .on_responder_release(move |ev: &ResponderEvent| {
+            hlock.release();
             if let Some(dest_id) = drag_pill.on_drag_end_local(ev.gesture.delta.x.0, false) {
                 let cb = items_meta.with(|list| {
                     list.iter()
@@ -394,6 +422,7 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
             }
         })
         .on_responder_terminate(move |ev: &ResponderEvent| {
+            hlock.release();
             let _ = drag_pill.on_drag_end_local(ev.gesture.delta.x.0, true);
         })
         .child(sliding_pill)
@@ -766,7 +795,9 @@ pub fn NavigationBarItem(
                     .on_press_up(move |_: &_| {
                         press_ctrl.up();
                         if let Some(c) = ctx {
-                            c.drag_pill.on_touch_end_without_drag(false);
+                            // Never clear active pointer anchor (`nsh-platform-web` fires `pressOut`
+                            // right before `on_responder_grant` when crossing the 4px pan gate).
+                            c.drag_pill.on_slot_press_up();
                         }
                     })
                     .on_press(move |_: &_| {

@@ -178,8 +178,20 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
                     .border(px(0.8))
                     .border_color(move || t.color(GLASS_EDGE_STROKE))
                     .style_when(
-                        move || glass_active.get(),
-                        |s| s.backdrop_blur(px(22.0)).backdrop_saturate(1.45),
+                        move || glass_active.get() && !t.is_dark(),
+                        |s| {
+                            s.backdrop_blur(px(20.0))
+                                .backdrop_saturate(1.80)
+                                .backdrop_brightness(1.05)
+                        },
+                    )
+                    .style_when(
+                        move || glass_active.get() && t.is_dark(),
+                        |s| {
+                            s.backdrop_blur(px(20.0))
+                                .backdrop_saturate(1.60)
+                                .backdrop_brightness(0.96)
+                        },
                     )
                     .bind_opacity(&glass_alpha),
             )

@@ -16,9 +16,14 @@ All notable changes to **`nsh-miuix`** will be documented in this file.
 
 #### 🐛 Bug Fixes & Performance
 
-- 💧 **Continuous `GlassNavigationBar` Search Contraction & 1:1 Upstream Liquid Stretch (`GlassNavigationBar.kt` / `NavigationDragTarget.kt`)**:
+- 💧 **Continuous `GlassNavigationBar` Search Contraction, Web Right-to-Left Drag Fix & 1:1 Upstream Liquid Stretch (`GlassNavigationBar.kt` / `NavigationDragTarget.kt`)**:
   - Fixed `NavigationBar`'s `.on_layout` passing `force_snap = true` whenever the trailing Search button expands/contracts (`trail_driver`), which previously killed the active pill spring on frame 1; `GlassDragPill::update_slot_geometry` now retargets `(left, right)` springs dynamically while preserving instantaneous spring velocity.
+  - Isolated `TouchPhase::Start` capsule anchor (`touch_anchor_local_x` + derived `track_page_x`) from child button `on_press_up` (fixing Web `decideGate()` `pressOut` clearing the drag origin before `on_responder_grant` and causing right-to-left drags from `Settings` to snap back to `Home`), and wired shared `HorizontalLockGuard` (`TabDeck` + `NavigationBar` + `GlassNavigationRail`) so dragging the floating bar never swipes the background pager.
   - Aligned immediate `PressDown` liquid spring launch (locking `grab_offset` at `pressedLeft`) and dual-edge asymmetric cross-slot stretch (`folme(0.70, 0.40)` lead / `folme(0.75, 0.50)` trail when crossing slots) vs tight same-slot follow (`folme(1.0, 0.14)` + `<= 60px` velocity rubber trail).
+- 🪟 **High-Translucency `PuredThinGlass` Optical Material & `GlassShadows.Float`**:
+  - Tuned `GLASS_NAV_BAR_BACKGROUND` (`0.46` light / `0.50` dark), `0.8dp` `GLASS_EDGE_STROKE` (`0.62` / `0.14`), `GLASS_NAV_INDICATOR_*` (with Monet `PRIMARY` dynamic tint), `20dp` blur + `saturate(1.80/1.60)` + `brightness(1.05/0.96)`, and whisper-light `0-offset 24dp 5%` `GlassShadows.Float` across `NavigationBar`, `GlassNavigationRail`, `TabRow(GlassSegmented)`, and glass `IconButton`.
+- 🛠️ **Official `native-shell/setup-nsh@v1` CI Action**:
+  - Migrated all 7 NSH installation/component steps across `.github/workflows/docs.yml` and `.github/workflows/release.yml` (Windows x64/arm64, Linux x64/arm64, macOS arm64/x64, iOS, Android, Web) to `native-shell/setup-nsh@v1` with built-in caching.
 - ⚡ **Zero-Taffy-Relayout 3-Piece GPU Pill & VSync Frame Coalescing**:
   - Rebuilt the glass sliding indicator across `NavigationBar`, collapsed `GlassNavigationRail`, and `TabRow (GlassSegmented)` as a static-size 3-piece GPU compositor capsule (`left cap` + `mid rect` + `right cap` driven strictly by `AnimatedValue` transforms, with CSS isolated-group flattening on Web for 0px gap / 0% double-alpha seam at every DPR & scale).
   - Coalesced high-frequency `pointermove` drag updates to one VSync frame tick (`pending_cur_x`), eliminating Web drag stutter.
@@ -35,9 +40,14 @@ All notable changes to **`nsh-miuix`** will be documented in this file.
 
 #### 🐛 修复与性能优化
 
-- 💧 **修复 `NavigationBar` 搜索图标伸缩掐断滑块动画 + 1:1 还原按下/跨格液态拉伸物理**：
+- 💧 **修复 `NavigationBar` 搜索图标伸缩掐断滑块动画、Web 右向左拖动跳回 `Home` 与 1:1 液态拉伸物理**：
   - 修复右侧搜索按钮伸缩（`trail_driver`）触发 `on_layout` 误传 `force_snap = true` 导致滑块弹簧被当场掐死的 Bug；`GlassDragPill::update_slot_geometry` 在运行期胶囊宽度变化时保留弹簧瞬时速度动态追随目标坐标。
+  - 将 `TouchPhase::Start` 记录的胶囊局部起始锚点（`touch_anchor_local_x` 与反推 `track_page_x`）与子按钮 `on_press_up` 彻底隔离（根治 Web `decideGate` 在 `4px` 先触发 `pressOut` 清空锚点导致从最右侧 `Settings` 左拖瞬间跳回 `Home` 的缺陷），并统一共享 `HorizontalControlLock` + `HorizontalLockGuard`，确保底栏拖拽绝不误滑底层 `TabDeck` 页面。
   - 严格对齐上游 `GlassNavigationBar.kt` / `NavigationDragTarget.kt`：实现 `PressDown` 按下即刻发起液态拉伸飞跃（锚点锁定 `pressedLeft`），跨格瞬间切换双边异速拉伸（前缘 `folme(0.70, 0.40)` / 后缘 `folme(0.75, 0.50)`），同格移动保持紧致跟手（`folme(1.0, 0.14)` + 同向 `<= 60px` 橡胶尾）。
+- 🪟 **还原原版 `PuredThinGlass` 高通透玻璃材质与 `GlassShadows.Float` 轻盈悬浮光晕**：
+  - 校准 `GLASS_NAV_BAR_BACKGROUND`（亮 `0.46` / 暗 `0.50`）、`0.8dp` 细腻高光描边 `GLASS_EDGE_STROKE`（`0.62` / `0.14`）、指示器休息/按压态透明度及 Monet 动态主色跟随、光学滤镜 `blur(20px) saturate(1.80/1.60) brightness(1.05/0.96)` 与 `0-offset 24dp 5%` 悬浮阴影。
+- 🛠️ **CI 全面迁移至官方 `native-shell/setup-nsh@v1` Action**：
+  - 将 `.github/workflows/docs.yml` 与 `.github/workflows/release.yml` 全部 7 处手写安装脚本与 `nsh component add` 替换为官方 `native-shell/setup-nsh@v1`（自带跨平台缓存加速）。
 - ⚡ **零 Taffy 重排三段式 GPU 合成胶囊 + VSync 拖拽帧合并**：
   - 将 `NavigationBar`、收起态 `GlassNavigationRail` 与 `TabRow (GlassSegmented)` 统一升级为纯 `AnimatedValue` 驱动的固定尺寸三段式 GPU 合成胶囊（Web 端采用外层透明合成组 + 实心 RGB 内片与 `0.5px` 搭接，任意缩放/DPR 下零缝隙、零双倍透明黑线），拖拽与飞行全程 **0 次 Taffy Layout 重排**。
   - 高频 `pointermove` 仅 O(1) 记录最新坐标并由 `FrameDriver` 按 VSync 帧消费，根治 Web 端灰色胶囊拖动卡顿。

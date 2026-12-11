@@ -1041,8 +1041,11 @@ pub fn TabDeck(props: TabDeckProps, cx: Scope<TabDeckEvent>) -> impl IntoElement
     let pager_progress = use_context::<PagerProgressContext>();
     let scroll_activity = ScrollActivityContext::new();
     provide_context(scroll_activity);
-    let horiz_lock = HorizontalControlLock::new();
-    provide_context(horiz_lock);
+    let horiz_lock = use_context::<HorizontalControlLock>().unwrap_or_else(|| {
+        let created = HorizontalControlLock::new();
+        provide_context(created);
+        created
+    });
 
     let dragging = signal(false);
     let drag_anchor = signal(None::<i32>);

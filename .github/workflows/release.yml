@@ -79,14 +79,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install NSH CLI
+      - name: Setup NSH CLI
+        uses: native-shell/setup-nsh@v1
+
+      - name: Configure LLVM libclang (if present)
         shell: pwsh
         run: |
           if (Test-Path "C:\Program Files\LLVM\bin") {
             "LIBCLANG_PATH=C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
-          irm https://nsh.dev/install.ps1 | iex
-          "$HOME\AppData\Local\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Package Windows App & Setup Installer
         shell: pwsh
@@ -216,11 +217,12 @@ jobs:
           sudo curl -fsSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${RPM_ARCH}.AppImage" -o /usr/local/bin/appimagetool
           sudo chmod +x /usr/local/bin/appimagetool
 
-      - name: Install NSH CLI & Package .deb / .rpm / .AppImage / .tar.gz
+      - name: Setup NSH CLI
+        uses: native-shell/setup-nsh@v1
+
+      - name: Package .deb / .rpm / .AppImage / .tar.gz
         shell: bash
         run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          export PATH="$HOME/.nsh/bin:$PATH"
           mkdir -p dist
           cd gallery
           nsh package --target linux --app-version "$RELEASE_VERSION" --format deb -o out-deb
@@ -280,11 +282,12 @@ jobs:
           targets: ${{ matrix.rust_target }}
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install NSH CLI & Package macOS DMG
+      - name: Setup NSH CLI
+        uses: native-shell/setup-nsh@v1
+
+      - name: Package macOS DMG
         shell: bash
         run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          export PATH="$HOME/.nsh/bin:$PATH"
           mkdir -p dist
           cd gallery
           nsh package --target macos --arch "$NSH_ARCH" --app-version "$RELEASE_VERSION" -o out-macos
@@ -319,12 +322,14 @@ jobs:
           targets: aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install NSH CLI & Package iOS Unsigned IPA
+      - name: Setup NSH CLI & iOS runtime
+        uses: native-shell/setup-nsh@v1
+        with:
+          components: ios
+
+      - name: Package iOS Unsigned IPA
         shell: bash
         run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          export PATH="$HOME/.nsh/bin:$PATH"
-          nsh component add ios
           mkdir -p dist
           cd gallery
           nsh package --target ios --app-version "$RELEASE_VERSION" -o out-ios
@@ -377,6 +382,11 @@ jobs:
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Setup NSH CLI & Android runtime
+        uses: native-shell/setup-nsh@v1
+        with:
+          components: android
+
       - name: Install Android NDK & Package 4 Signed APKs
         shell: bash
         env:
@@ -391,9 +401,6 @@ jobs:
           "$SDKMANAGER" --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.1"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           test -d "$ANDROID_NDK_HOME"
-          curl -fsSL https://nsh.dev/install.sh | sh
-          export PATH="$HOME/.nsh/bin:$PATH"
-          nsh component add android
           mkdir -p dist
           cd gallery
 
@@ -476,14 +483,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang llvm libclang-dev zip unzip
 
+      - name: Setup NSH CLI & Web runtime
+        uses: native-shell/setup-nsh@v1
+        with:
+          components: web
+
       - name: Package Web Wasm (.zip)
         shell: bash
         env:
           AR_wasm32_unknown_unknown: llvm-ar
         run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          export PATH="$HOME/.nsh/bin:$PATH"
-          nsh component add web
           mkdir -p dist
           cd gallery
           nsh package --target web --app-version "$RELEASE_VERSION" -o out-web

@@ -16,10 +16,11 @@ use nsh_core::{
 use crate::{
     components::{
         badge::{BadgeVariant, badge},
+        nav_transition::HorizontalLockGuard,
         scaffold::{PagerProgressContext, ScaffoldMorphContext, ScaffoldRailInsetContext},
     },
     foundation::{
-        drag_pill::{DragSlot, GlassDragPill},
+        drag_pill::{DragSlot, GlassDragPill, glass_nav_indicator_fill},
         icon::{IconName, icon_view, provide_text_color},
         motion::{
             EASE_DECELERATE, EASE_NAV_CONTENT, EASE_STANDARD, FrameDriver, MotionTokens, Presence,
@@ -374,12 +375,20 @@ pub fn TopNavigationCapsule(
         item_counter: stored(0_u32),
     });
 
-    let capsule_shadow = vec![BoxShadow {
+    let capsule_shadow_light = vec![BoxShadow {
         offset_x: px(0.0),
-        offset_y: px(6.0),
+        offset_y: px(0.0),
         blur: px(24.0),
         spread: px(0.0),
-        color: rgba(0x0000001e).into(),
+        color: rgba(0x0000000d).into(),
+        inset: false,
+    }];
+    let capsule_shadow_dark = vec![BoxShadow {
+        offset_x: px(0.0),
+        offset_y: px(0.0),
+        blur: px(24.0),
+        spread: px(0.0),
+        color: rgba(0x00000038).into(),
         inset: false,
     }];
 
@@ -417,9 +426,24 @@ pub fn TopNavigationCapsule(
         .rounded(move || t.length(RADIUS_FULL))
         .overflow_hidden()
         .bg(move || t.color(GLASS_NAV_BAR_BACKGROUND))
-        .backdrop_blur(px(26.0))
-        .backdrop_saturate(1.40)
-        .shadow(capsule_shadow)
+        .style_when(
+            move || !t.is_dark(),
+            move |s| {
+                s.backdrop_blur(px(20.0))
+                    .backdrop_saturate(1.80)
+                    .backdrop_brightness(1.05)
+                    .shadow(capsule_shadow_light.clone())
+            },
+        )
+        .style_when(
+            move || t.is_dark(),
+            move |s| {
+                s.backdrop_blur(px(20.0))
+                    .backdrop_saturate(1.60)
+                    .backdrop_brightness(0.96)
+                    .shadow(capsule_shadow_dark.clone())
+            },
+        )
         .pointer_events(PointerEvents::Auto)
         .child(view().flex_shrink_0().child(props.leading.place(|s| s)))
         .child(
@@ -437,7 +461,7 @@ pub fn TopNavigationCapsule(
                 .absolute()
                 .inset_0()
                 .rounded(move || t.length(RADIUS_FULL))
-                .border(px(1.0))
+                .border(px(0.8))
                 .border_color(move || t.color(GLASS_EDGE_STROKE))
                 .pointer_events(PointerEvents::None)
                 .accessibility_elements_hidden(true),
@@ -1011,6 +1035,7 @@ pub fn GlassNavigationRail(
     };
     // Unified dual-edge horizontal liquid drag-scrub for collapsed top-capsule state (`!expanded`).
     let cap_drag = GlassDragPill::new(38.0);
+    let hlock = HorizontalLockGuard::new();
     if let Some(pager) = use_context::<PagerProgressContext>() {
         // Direct `TabDeck` content swipe drives the top capsule in real time; tap/capsule-driven
         // tab switches keep `GlassDragPill`'s native dual-edge liquid spring uninterrupted.
@@ -1530,15 +1555,6 @@ pub fn GlassNavigationRail(
         });
     });
 
-    let rail_shadow = vec![BoxShadow {
-        offset_x: px(0.0),
-        offset_y: px(2.0),
-        blur: px(16.0),
-        spread: px(0.0),
-        color: rgba(0x00000014).into(),
-        inset: false,
-    }];
-
     view()
         .absolute()
         .inset_0()
@@ -1690,7 +1706,7 @@ pub fn GlassNavigationRail(
                                 .on_press_up(move |_: &_| {
                                     row_press.up();
                                     indicator_pressed.set(false);
-                                    cap_drag.on_touch_end_without_drag(false);
+                                    cap_drag.on_slot_press_up();
                                 })
                                 .on_press(move |_: &_| {
                                     if cap_drag.dragging.get_untracked()
@@ -2063,9 +2079,38 @@ pub fn GlassNavigationRail(
                     .bind_scale(&vis_scale)
                     .bind_opacity(&vis_alpha)
                     .bg(move || t.color(GLASS_NAV_BAR_BACKGROUND))
-                    .backdrop_blur(px(28.0))
-                    .backdrop_saturate(1.38)
-                    .shadow(rail_shadow.clone())
+                    .style_when(
+                        move || !t.is_dark(),
+                        |s| {
+                            s.backdrop_blur(px(20.0))
+                                .backdrop_saturate(1.80)
+                                .backdrop_brightness(1.05)
+                                .shadow(vec![BoxShadow {
+                                    offset_x: px(0.0),
+                                    offset_y: px(0.0),
+                                    blur: px(24.0),
+                                    spread: px(0.0),
+                                    color: rgba(0x0000000d).into(),
+                                    inset: false,
+                                }])
+                        },
+                    )
+                    .style_when(
+                        move || t.is_dark(),
+                        |s| {
+                            s.backdrop_blur(px(20.0))
+                                .backdrop_saturate(1.60)
+                                .backdrop_brightness(0.96)
+                                .shadow(vec![BoxShadow {
+                                    offset_x: px(0.0),
+                                    offset_y: px(0.0),
+                                    blur: px(24.0),
+                                    spread: px(0.0),
+                                    color: rgba(0x00000038).into(),
+                                    inset: false,
+                                }])
+                        },
+                    )
                     .pointer_events(move || {
                         if vis_presence.closing.get() {
                             PointerEvents::None
@@ -2074,7 +2119,10 @@ pub fn GlassNavigationRail(
                         }
                     })
                     .on_touch(move |ev: &nsh_core::TouchEvent| {
-                        if expanded_prop.get_untracked() || morph_sig.get_untracked() >= 0.02 {
+                        let is_cap =
+                            !expanded_prop.get_untracked() && morph_sig.get_untracked() < 0.02;
+                        hlock.on_touch(ev.phase, is_cap);
+                        if !is_cap {
                             return;
                         }
                         match ev.phase {
@@ -2105,6 +2153,7 @@ pub fn GlassNavigationRail(
                     )
                     .keep_touches(true)
                     .on_responder_grant(move |ev: &ResponderEvent| {
+                        hlock.hold();
                         cap_drag.set_track_page_x(panel_x.get_untracked());
                         cap_drag.on_drag_start(ev.page.x.0, ev.gesture.delta.x.0);
                     })
@@ -2112,6 +2161,7 @@ pub fn GlassNavigationRail(
                         cap_drag.on_drag_move(ev.page.x.0);
                     })
                     .on_responder_release(move |ev: &ResponderEvent| {
+                        hlock.release();
                         if let Some(slot_id) = cap_drag.on_drag_end(ev.page.x.0, false) {
                             let idx = (slot_id as usize).saturating_sub(1);
                             let prim = items_prop.get_untracked();
@@ -2138,20 +2188,19 @@ pub fn GlassNavigationRail(
                         }
                     })
                     .on_responder_terminate(move |ev: &ResponderEvent| {
+                        hlock.release();
                         let _ = cap_drag.on_drag_end(ev.page.x.0, true);
                     })
                     // Zero-Taffy-relayout 3-piece GPU pill for collapsed top capsule
                     .child(
                         cap_drag
                             .render_gpu_pill(3.0, None, use_cap_drag, move || {
-                                if indicator_pressed.get()
-                                    || cap_drag.pressed.get()
-                                    || cap_drag.dragging.get()
-                                {
-                                    t.color(GLASS_NAV_INDICATOR_PRESSED)
-                                } else {
-                                    t.color(GLASS_NAV_INDICATOR_BACKGROUND)
-                                }
+                                glass_nav_indicator_fill(
+                                    t,
+                                    indicator_pressed.get()
+                                        || cap_drag.pressed.get()
+                                        || cap_drag.dragging.get(),
+                                )
                             })
                             .opacity(move || ind_alpha.get()),
                     )
@@ -2198,7 +2247,7 @@ pub fn GlassNavigationRail(
                             .absolute()
                             .inset_0()
                             .rounded(move || px(panel_r.get()))
-                            .border(px(1.0))
+                            .border(px(0.8))
                             .border_color(move || t.color(GLASS_EDGE_STROKE))
                             .pointer_events(PointerEvents::None)
                             .accessibility_elements_hidden(true),

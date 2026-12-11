@@ -931,3 +931,179 @@ fn navigation_bar_trailing_search_preserves_pill_spring_and_press_down_launches_
         cap_box_shrunk
     );
 }
+
+// =========================================================================
+// 6. Mobile 5-tab right-to-left NavigationBar drag + TabDeck HorizontalLockGuard
+// =========================================================================
+
+#[component]
+fn MobileNavBarAndTabDeckHarness() -> impl IntoElement {
+    let tab = signal(SharedString::from("settings"));
+
+    theme_scope().child(
+        scaffold()
+            .floating_bottom_bar(true)
+            .bottom_bar(
+                navigation_bar()
+                    .floating(true)
+                    .glass(true)
+                    .child(
+                        navigation_bar_item()
+                            .label("Home")
+                            .icon(IconName::HomeScreen)
+                            .selected(move || tab.get() == "home")
+                            .on_press(move || tab.set("home".into())),
+                    )
+                    .child(
+                        navigation_bar_item()
+                            .label("Icon")
+                            .icon(IconName::Photos)
+                            .selected(move || tab.get() == "icon")
+                            .on_press(move || tab.set("icon".into())),
+                    )
+                    .child(
+                        navigation_bar_item()
+                            .label("Color")
+                            .icon(IconName::DecorationMaintenance)
+                            .selected(move || tab.get() == "color")
+                            .on_press(move || tab.set("color".into())),
+                    )
+                    .child(
+                        navigation_bar_item()
+                            .label("TextStyle")
+                            .icon(IconName::Book)
+                            .selected(move || tab.get() == "textstyle")
+                            .on_press(move || tab.set("textstyle".into())),
+                    )
+                    .child(
+                        navigation_bar_item()
+                            .label("Settings")
+                            .icon(IconName::AppSettings)
+                            .selected(move || tab.get() == "settings")
+                            .on_press(move || tab.set("settings".into())),
+                    ),
+            )
+            .child(
+                tab_deck()
+                    .active(move || tab.get())
+                    .opaque_surface(true)
+                    .user_scroll(true)
+                    .on_change(move |v: &SharedString| tab.set(v.clone()))
+                    .child(tab_pane().value("home").child(text("Pane Home")))
+                    .child(tab_pane().value("icon").child(text("Pane Icon")))
+                    .child(tab_pane().value("color").child(text("Pane Color")))
+                    .child(tab_pane().value("textstyle").child(text("Pane TextStyle")))
+                    .child(tab_pane().value("settings").child(text("Pane Settings"))),
+            ),
+    )
+}
+
+#[test]
+fn mobile_navigation_bar_right_to_left_drag_never_snaps_home_or_swipes_tab_deck() {
+    let config = EngineConfig {
+        viewport: Viewport::new(px(393.0), px(852.0)),
+        clock: Clock::manual(SystemTime::UNIX_EPOCH),
+        environment: Environment {
+            os: Os::Web,
+            color_scheme: ColorScheme::Light,
+            reduce_motion: false,
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<MobileNavBarAndTabDeckHarness>())
+    };
+    let mut app = Headless::start(config).unwrap();
+    app.first_render().unwrap();
+    app.wait_for("id:glass-nav-bar-indicator").unwrap();
+    app.run_for(Duration::from_millis(120)).unwrap();
+
+    let cap_box = app
+        .screen()
+        .layout("id:glass-nav-bar-capsule")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let init_ind = app
+        .screen()
+        .layout("id:glass-nav-bar-indicator")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let init_local_x = init_ind.origin.x.0 - cap_box.origin.x.0;
+    assert!(
+        init_local_x > 220.0,
+        "Initial settled indicator must be on rightmost Settings slot: init_local_x={init_local_x:.1}"
+    );
+
+    let left_samples: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
+    let left_cb = Arc::clone(&left_samples);
+    app.observe(move |_step, batch| {
+        let mut sets: Vec<f32> = Vec::new();
+        for item in &batch.items {
+            if let MountItem::Animation(AnimationOp::Set { value, .. }) = item {
+                sets.push(*value);
+            }
+        }
+        if sets.len() >= 5 {
+            left_cb.lock().unwrap().push(sets[0]);
+        }
+    });
+
+    // Drag left from Settings to Color (~ -140px): must NOT jump to Home (x ~ 3px) and must NOT swipe TabDeck!
+    let settings_box = app
+        .screen()
+        .layout("label:Settings")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let color_box = app.screen().layout("label:Color").unwrap().unwrap().bounds;
+    let dx = (color_box.origin.x.0 + color_box.size.width.0 * 0.5)
+        - (settings_box.origin.x.0 + settings_box.size.width.0 * 0.5);
+    assert!(
+        dx < -100.0,
+        "Settings -> Color dx must be leftward: {dx:.1}"
+    );
+
+    app.drag_and_hold(
+        "label:Settings",
+        point(px(dx), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    app.run_for(Duration::from_millis(160)).unwrap();
+
+    // Background TabDeck must still show Settings while dragging (HorizontalLockGuard active)
+    assert!(
+        app.shows("Pane Settings"),
+        "Dragging NavigationBar must lock out TabDeck background swiping"
+    );
+    let mid_lefts = left_samples.lock().unwrap().clone();
+    assert!(
+        !mid_lefts.is_empty(),
+        "Dragging left must emit GPU pill motion frames"
+    );
+    let min_x_during_drag = mid_lefts.iter().copied().fold(f32::MAX, f32::min);
+    assert!(
+        min_x_during_drag > 60.0,
+        "Right-to-left drag from Settings -> Color must NEVER snap down to Home (x ~ 3px): min_x={min_x_during_drag:.1}, samples={mid_lefts:?}"
+    );
+
+    // Release over Color -> commits Color (NOT Home!)
+    app.drop_held().unwrap();
+    app.run_for(Duration::from_millis(450)).unwrap();
+    assert!(
+        app.shows("Pane Color"),
+        "Releasing over Color must switch TabDeck to Pane Color, texts={:?}",
+        app.screen().texts()
+    );
+    let final_ind = app
+        .screen()
+        .layout("id:glass-nav-bar-indicator")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    let final_local_x = final_ind.origin.x.0 - cap_box.origin.x.0;
+    assert!(
+        (final_local_x - 135.0).abs() < 35.0,
+        "Settled indicator must rest in middle Color slot (~135px), got {final_local_x:.1}"
+    );
+}

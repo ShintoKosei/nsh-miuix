@@ -24,8 +24,27 @@ use nsh_core::{
 
 use crate::{
     foundation::motion::{FrameDriver, SpringChannel, SpringSpec},
-    theme::theme,
+    theme::{
+        Theme,
+        semantic::{GLASS_NAV_INDICATOR_BACKGROUND, GLASS_NAV_INDICATOR_PRESSED, PRIMARY},
+        theme,
+    },
 };
+
+/// Resolves the resting or pressed OS4 glass navigation indicator fill (`GlassNavigationBar.kt:185-202`):
+/// Monet dynamic color uses `primary` (`0.06/0.12` rest, `0.16/0.26` pressed); non-Monet uses
+/// neutral black/white (`GLASS_NAV_INDICATOR_BACKGROUND` / `GLASS_NAV_INDICATOR_PRESSED`).
+pub(crate) fn glass_nav_indicator_fill(t: Theme, pressed: bool) -> AdaptiveColor {
+    if t.is_monet() {
+        let p = t.color(PRIMARY);
+        let (a_l, a_d) = if pressed { (0.16, 0.26) } else { (0.06, 0.12) };
+        AdaptiveColor::new(Hsla { a: a_l, ..p.light }, Hsla { a: a_d, ..p.dark })
+    } else if pressed {
+        t.color(GLASS_NAV_INDICATOR_PRESSED)
+    } else {
+        t.color(GLASS_NAV_INDICATOR_BACKGROUND)
+    }
+}
 
 /// Measured horizontal slot geometry inside a glass drag-scrub bar.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -83,9 +102,14 @@ pub(crate) struct GlassDragPill {
     settled_id: Stored<Option<u64>>,
     pressed_slot_id: Stored<Option<u64>>,
     track_page_x: Stored<f32>,
+    track_page_x_valid: Stored<bool>,
     anim: Stored<DragPillAnim>,
     driver: FrameDriver,
-    // Gesture tracking + VSync input coalescing state
+    // Gesture tracking + VSync input coalescing state.
+    // `touch_anchor_local_x` / `touch_anchor_page_x` are isolated from child button `on_press_up`
+    // because `nsh-platform-web` `decideGate()` fires `pressOut` before `on_responder_grant`.
+    touch_anchor_local_x: Stored<Option<f32>>,
+    touch_anchor_page_x: Stored<Option<f32>>,
     down_valid: Stored<bool>,
     down_local_x: Stored<f32>,
     down_page_x: Stored<f32>,
@@ -117,8 +141,11 @@ impl GlassDragPill {
             settled_id: stored(None),
             pressed_slot_id: stored(None),
             track_page_x: stored(0.0_f32),
+            track_page_x_valid: stored(false),
             anim: stored(DragPillAnim::new()),
             driver: FrameDriver::new(),
+            touch_anchor_local_x: stored(None),
+            touch_anchor_page_x: stored(None),
             down_valid: stored(false),
             down_local_x: stored(0.0_f32),
             down_page_x: stored(0.0_f32),
@@ -398,6 +425,7 @@ impl GlassDragPill {
 
     pub(crate) fn set_track_page_x(self, page_x: f32) {
         self.track_page_x.replace(page_x);
+        self.track_page_x_valid.replace(true);
     }
 
     pub(crate) fn take_drag_claimed(self) -> bool {
@@ -506,9 +534,14 @@ impl GlassDragPill {
     }
 
     /// Immediate `PressDown` response (`GlassNavigationBar.kt:453-456, 491`):
-    /// locks `grab_offset` relative to `pressedLeft`, shrinks scale to `0.90`, and immediately
+    /// locks `touch_anchor_local_x`, derives `track_page_x = page_x - local_x`, locks
+    /// `grab_offset` relative to `pressedLeft`, shrinks scale to `0.90`, and immediately
     /// launches asymmetric dual-edge liquid flight toward the pressed slot.
     pub(crate) fn on_touch_start(self, local_x: f32, page_x: f32) {
+        self.touch_anchor_local_x.replace(Some(local_x));
+        self.touch_anchor_page_x.replace(Some(page_x));
+        self.track_page_x.replace(page_x - local_x);
+        self.track_page_x_valid.replace(true);
         self.down_valid.replace(true);
         self.drag_claimed.replace(false);
         self.pending_cur_x.replace(None);
@@ -592,7 +625,25 @@ impl GlassDragPill {
         }
     }
 
+    /// Handles child `base_button::on_press_up`.
+    /// CRITICAL for Web (`nsh-platform-web` `decideGate()`): when horizontal drag crosses 4px,
+    /// the browser fires `pressOut` -> `on_press_up` immediately BEFORE `on_responder_grant`.
+    /// Never clear `touch_anchor_local_x` / `down_valid` / `grab_offset` while a pointer touch is
+    /// still active; only release keyboard-only activations (`touch_anchor_local_x.is_none()`).
+    pub(crate) fn on_slot_press_up(self) {
+        if self.touch_anchor_local_x.get().is_some() || self.dragging.get_untracked() {
+            return;
+        }
+        self.pressed_slot_id.replace(None);
+        self.pressed.set(false);
+        self.active_drag_idx.set(None);
+        self.animate_scale(1.0, SpringSpec::folme(0.99, 0.30));
+    }
+
+    /// Cleans up a real `TouchPhase::End` / `TouchPhase::Cancel` on the parent track container.
     pub(crate) fn on_touch_end_without_drag(self, cancelled: bool) {
+        self.touch_anchor_local_x.replace(None);
+        self.touch_anchor_page_x.replace(None);
         self.down_valid.replace(false);
         self.pending_cur_x.replace(None);
         self.pressed_slot_id.replace(None);
@@ -608,17 +659,25 @@ impl GlassDragPill {
     }
 
     /// Starts a horizontal drag-scrub session using exact synchronous capsule-local coordinates.
-    /// Prefers `down_local_x` & `grab_offset` anchored at `pressedLeft` from `TouchPhase::Start`.
-    pub(crate) fn on_drag_start_local(self, fallback_start_local_x: f32, delta_x: f32) -> bool {
+    /// Priority: (1) `touch_anchor_local_x` captured at `TouchPhase::Start` (immune to child
+    /// `on_press_up` from `PanActivation`), (2) `page_x - delta_x - track_page_x` backup,
+    /// (3) `fallback_start_local_x`.
+    pub(crate) fn on_drag_start_local(
+        self,
+        fallback_start_local_x: f32,
+        delta_x: f32,
+        page_x: Option<f32>,
+    ) -> bool {
         let (min_x, max_r) = self.track_bounds();
         if max_r <= min_x + 1.0 {
             return false;
         }
-        let had_down = self.down_valid.get();
-        let start_local_x = if had_down {
-            self.down_local_x.get()
+        let (start_local_x, had_anchor) = if let Some(anchor) = self.touch_anchor_local_x.get() {
+            (anchor, true)
+        } else if let (Some(px), true) = (page_x, self.track_page_x_valid.get()) {
+            ((px - delta_x) - self.track_page_x.get(), false)
         } else {
-            fallback_start_local_x
+            (fallback_start_local_x, false)
         };
         let cur_x = start_local_x + delta_x;
         self.down_valid.replace(true);
@@ -634,7 +693,7 @@ impl GlassDragPill {
         };
 
         // Preserve `pressedLeft` grab anchor (`GlassNavigationBar.kt:491`) instead of unfinished lag.
-        if !had_down {
+        if !had_anchor {
             self.grab_offset
                 .replace((start_local_x - s_slot.x).clamp(0.0, s_slot.w.max(1.0)));
             self.cur_slot_idx.replace(s_idx);
@@ -678,9 +737,11 @@ impl GlassDragPill {
     pub(crate) fn on_drag_start(self, page_x: f32, delta_x: f32) -> bool {
         let start_page_x = page_x - delta_x;
         let start_local_x = start_page_x - self.track_page_x.get();
+        self.touch_anchor_local_x.replace(None);
+        self.touch_anchor_page_x.replace(None);
         self.down_valid.replace(false);
         self.down_page_x.replace(start_page_x);
-        self.on_drag_start_local(start_local_x, delta_x)
+        self.on_drag_start_local(start_local_x, delta_x, Some(page_x))
     }
 
     pub(crate) fn on_drag_move(self, page_x: f32) {
@@ -757,6 +818,8 @@ impl GlassDragPill {
             return None;
         }
         self.dragging.set(false);
+        self.touch_anchor_local_x.replace(None);
+        self.touch_anchor_page_x.replace(None);
         self.down_valid.replace(false);
         self.pending_cur_x.replace(None);
         self.pressed_slot_id.replace(None);
@@ -873,5 +936,157 @@ impl GlassDragPill {
             self.publish_frame(settled);
             moving || self.pending_cur_x.get().is_some()
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, SystemTime};
+
+    use nsh_core::{Size as Viewport, platform::Os, prelude::*, time::Clock};
+    use nsh_engine::{ColorScheme, EngineConfig, Environment};
+    use nsh_testing::Headless;
+
+    use super::GlassDragPill;
+
+    /// Simulates the exact `nsh-platform-web` `decideGate()` sequence when dragging left from
+    /// the rightmost 5th tab (`Settings`, `x ≈ 285px`):
+    /// `TouchPhase::Start` -> child `on_press_up` (`pressOut` at 4px pan gate) ->
+    /// `on_responder_grant` (with corrupted child-local `ev.location.x ≈ 18px`) ->
+    /// `delta_x = -20, -60, -120, -180`.
+    /// Asserts `active_drag_idx` traverses `3 (TextStyle) -> 2 (Color) -> 1 (Icon)` smoothly
+    /// and NEVER jumps to `0 (Home)`.
+    #[test]
+    fn web_decide_gate_press_up_preserves_right_to_left_drag_anchor() {
+        #[component]
+        fn DragAnchorHarness() -> impl IntoElement {
+            let pill = GlassDragPill::new(48.0);
+            let step = signal(0_usize);
+            let trace = signal(SharedString::from("init"));
+
+            // 5 equal slots on a 350px capsule:
+            // slot_w = (350 - 16) / 5 = 66.8px -> centers at:
+            // 0 (Home): 41.4, 1 (Icon): 108.2, 2 (Color): 175.0, 3 (TextStyle): 241.8, 4 (Settings): 308.6
+            pill.sync_equal_slots(
+                350.0,
+                &[(1, false), (2, false), (3, false), (4, false), (5, false)],
+                true,
+            );
+            pill.set_settled(5, true);
+
+            let run_step = move |next: usize| {
+                step.set(next);
+                match next {
+                    1 => {
+                        // TouchPhase::Start lands inside Settings (slot 4, local_x = 285, page_x = 305)
+                        pill.on_touch_start(285.0, 305.0);
+                        // Web `decideGate()` fires child `on_press_up` BEFORE `on_responder_grant`
+                        pill.on_slot_press_up();
+                        // `on_responder_grant` receives corrupted child-local x (18.0) + delta_x (-4.0)
+                        assert!(pill.on_drag_start_local(18.0, -4.0, Some(301.0)));
+                    }
+                    2 => pill.on_drag_move_local(-20.0),
+                    3 => pill.on_drag_move_local(-60.0),
+                    4 => pill.on_drag_move_local(-120.0),
+                    5 => pill.on_drag_move_local(-180.0),
+                    6 => {
+                        let dest = pill.on_drag_end_local(-180.0, false);
+                        trace.set(SharedString::from(format!("committed={dest:?}")));
+                        return;
+                    }
+                    _ => {}
+                }
+                trace.set(SharedString::from(format!(
+                    "step={next} idx={:?}",
+                    pill.active_drag_idx.get_untracked()
+                )));
+            };
+
+            view()
+                .w_full()
+                .h_full()
+                .flex_col()
+                .child(
+                    text(move || {
+                        format!("{} live_idx={:?}", trace.get(), pill.active_drag_idx.get())
+                    })
+                    .test_id("drag-probe"),
+                )
+                .child(
+                    view()
+                        .test_id("btn-step")
+                        .w(px(60.0))
+                        .h(px(30.0))
+                        .on_press(move || run_step(step.get_untracked() + 1)),
+                )
+        }
+
+        let config = EngineConfig {
+            viewport: Viewport::new(px(400.0), px(200.0)),
+            clock: Clock::manual(SystemTime::UNIX_EPOCH),
+            environment: Environment {
+                os: Os::Web,
+                color_scheme: ColorScheme::Light,
+                reduce_motion: false,
+                ..Environment::default()
+            },
+            ..EngineConfig::new(nsh_testing::windowed_root::<DragAnchorHarness>())
+        };
+        let mut app = Headless::start(config).unwrap();
+        app.first_render().unwrap();
+
+        // Step 1: TouchPhase::Start(285) -> on_slot_press_up -> on_drag_start_local(18, -4)
+        app.press("id:btn-step").unwrap();
+        app.run_for(Duration::from_millis(24)).unwrap();
+        let s1 = app.screen().texts().join(" ");
+        assert!(
+            s1.contains("live_idx=Some(4)"),
+            "After decideGate press_up + grant at -4px, pill must stay in Settings (slot 4), got: {s1}"
+        );
+
+        // Step 2: delta_x = -20 -> cur_x = 265 (still TextStyle/Settings boundary: slot 3 or 4, NEVER 0)
+        app.press("id:btn-step").unwrap();
+        app.run_for(Duration::from_millis(24)).unwrap();
+        let s2 = app.screen().texts().join(" ");
+        assert!(
+            s2.contains("live_idx=Some(3)") || s2.contains("live_idx=Some(4)"),
+            "At delta_x=-20 (cur_x=265), pill must be in slot 3/4, never Home(0): {s2}"
+        );
+
+        // Step 3: delta_x = -60 -> cur_x = 225 -> TextStyle (slot 3)
+        app.press("id:btn-step").unwrap();
+        app.run_for(Duration::from_millis(24)).unwrap();
+        let s3 = app.screen().texts().join(" ");
+        assert!(
+            s3.contains("live_idx=Some(3)"),
+            "At delta_x=-60 (cur_x=225), pill must be in TextStyle (slot 3): {s3}"
+        );
+
+        // Step 4: delta_x = -120 -> cur_x = 165 -> Color (slot 2)
+        app.press("id:btn-step").unwrap();
+        app.run_for(Duration::from_millis(24)).unwrap();
+        let s4 = app.screen().texts().join(" ");
+        assert!(
+            s4.contains("live_idx=Some(2)"),
+            "At delta_x=-120 (cur_x=165), pill must be in Color (slot 2): {s4}"
+        );
+
+        // Step 5: delta_x = -180 -> cur_x = 105 -> Icon (slot 1)
+        app.press("id:btn-step").unwrap();
+        app.run_for(Duration::from_millis(24)).unwrap();
+        let s5 = app.screen().texts().join(" ");
+        assert!(
+            s5.contains("live_idx=Some(1)"),
+            "At delta_x=-180 (cur_x=105), pill must be in Icon (slot 1): {s5}"
+        );
+
+        // Step 6: Release at delta_x = -180 commits slot id 2 (Icon), never Home (id 1)
+        app.press("id:btn-step").unwrap();
+        app.run_for(Duration::from_millis(24)).unwrap();
+        let s6 = app.screen().texts().join(" ");
+        assert!(
+            s6.contains("committed=Some(2)"),
+            "Release at delta_x=-180 must commit Icon (id=2), got: {s6}"
+        );
     }
 }

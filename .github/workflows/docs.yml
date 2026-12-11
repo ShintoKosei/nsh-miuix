@@ -48,15 +48,17 @@ jobs:
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Install NSH CLI & Build Web Wasm Demo into docs/public/demo
+      - name: Setup NSH CLI & Web runtime
+        uses: native-shell/setup-nsh@v1
+        with:
+          components: web
+
+      - name: Build Web Wasm Demo into docs/public/demo
         shell: bash
         env:
           AR_wasm32_unknown_unknown: llvm-ar
         run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          export PATH="$HOME/.nsh/bin:$PATH"
           nsh --version
-          nsh component add web
           rm -rf docs/public/demo gallery/out-web
           cd gallery
           nsh package --target web -o out-web
