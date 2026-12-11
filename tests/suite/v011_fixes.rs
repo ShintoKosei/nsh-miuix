@@ -20,7 +20,6 @@ use nsh_miuix::{
     icon_button, nav_stack, navigation_bar, navigation_bar_item, scaffold, scroll_area,
     scroll_sync, search_bar, tab, tab_deck, tab_pane, tab_row, theme_scope, top_app_bar,
 };
-use nsh_testing::Headless;
 
 fn relative_luminance(rgba: u32) -> f32 {
     let r = ((rgba >> 24) & 0xff) as f32 / 255.0;
@@ -105,7 +104,7 @@ fn bg_effect_dark_theme_scope_and_live_toggle() {
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<BgEffectDarkHarness>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app.wait_for("text:mode=dark variant=os3").unwrap();
 
@@ -278,7 +277,7 @@ fn safe_area_top_app_bar_scroll_area_and_navigation_bar() {
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<SafeAreaHarness>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app.wait_for("id:top-nav-btn").unwrap();
 
@@ -440,7 +439,7 @@ fn nested_nav_stack_and_search_lifo_back_and_predictive_back() {
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<NestedBackHarness>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app.wait_for("text:state:outer=false inner=false overlay=false inline=false")
         .unwrap();
@@ -598,7 +597,7 @@ fn tab_row_adaptive_equal_width_narrow_centering_and_transparent_tab_pane() {
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<TabRowAdaptiveHarness>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app.wait_for("text:Tab 1").unwrap();
 
@@ -805,7 +804,7 @@ fn navigation_bar_trailing_search_preserves_pill_spring_and_press_down_launches_
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<GlassNavBarTrailingSpringHarness>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app.wait_for("id:glass-nav-bar-indicator").unwrap();
     app.run_for(Duration::from_millis(120)).unwrap();
@@ -1011,7 +1010,7 @@ fn mobile_navigation_bar_right_to_left_drag_never_snaps_home_or_swipes_tab_deck(
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<MobileNavBarAndTabDeckHarness>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app.wait_for("id:glass-nav-bar-indicator").unwrap();
     app.run_for(Duration::from_millis(120)).unwrap();

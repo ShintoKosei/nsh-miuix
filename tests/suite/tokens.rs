@@ -2,7 +2,7 @@
 //! `themes/default.json` freshness, and minimal container (`Surface`, `Card`,
 //! `Icon`) headless verification.
 //!
-//! Run `NSH_MIUIX_WRITE=1 cargo test --test tokens` to regenerate `themes/default.json`.
+//! Run `NSH_MIUIX_WRITE=1 cargo test --test integration tokens` to regenerate `themes/default.json`.
 
 use std::path::{Path, PathBuf};
 
@@ -21,7 +21,6 @@ use nsh_miuix::{
     },
     theme_scope,
 };
-use nsh_testing::Headless;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
@@ -216,7 +215,7 @@ fn headless_surface_card_and_theme_scope_switch() {
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<SmokeApp>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     assert!(app.shows("Miuix Surface & Card"));
     assert!(app.shows("Scoped Light"));

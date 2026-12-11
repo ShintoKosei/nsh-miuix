@@ -1,5 +1,7 @@
 /target
-/.cargo/
+/target-nsh
+/.cargo/*
+!/.cargo/config.toml
 /.cloudflare/
 /.nsh
 /gallery/.nsh

@@ -10,9 +10,8 @@ use nsh_miuix::{
     dropdown_preference, horizontal_divider, radio_button_preference, slider_preference,
     small_title, surface, switch_preference,
 };
-use nsh_testing::Headless;
 
-fn start<C: Component<Props = ()>>() -> Headless {
+fn start<C: Component<Props = ()>>() -> crate::TestApp {
     let config = EngineConfig {
         viewport: Viewport::new(px(900.0), px(760.0)),
         environment: Environment {
@@ -22,7 +21,7 @@ fn start<C: Component<Props = ()>>() -> Headless {
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<C>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app
 }

@@ -48,3 +48,22 @@ unreachable_pub = "warn"
 
 [lints.clippy]
 dbg_macro = "warn"
+
+[profile.dev]
+# 仅保留行号表：保留完整 panic 文件:行号回溯，同时削减 ~70% target/debug 体积与链接写盘耗时
+debug = "line-tables-only"
+
+# 第三方重型依赖（nsh-core / taffy / resvg / skrifa 等）开启 O2 优化并关闭调试符号：
+# 仅首次编译一次，本地 Headless UI & 弹簧物理测试执行提速 5~10 倍，而本库自身维持 O0 毫秒级增量编译
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.test]
+inherits = "dev"
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+codegen-units = 16
+strip = "symbols"

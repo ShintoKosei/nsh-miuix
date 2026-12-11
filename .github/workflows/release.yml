@@ -16,6 +16,14 @@ permissions:
   id-token: write
   attestations: write
 
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: "sparse"
+  CARGO_NET_RETRY: "3"
+  CARGO_TERM_COLOR: "always"
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -29,6 +37,9 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - name: Derive tag and version dynamically
         id: resolve
         shell: bash
@@ -71,13 +82,24 @@ jobs:
             arch: arm64
     env:
       RUST_MIN_STACK: "268435456"
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
       PKG_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-${{ matrix.arch }}
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
 
       - name: Setup NSH CLI
         uses: native-shell/setup-nsh@v1
@@ -197,6 +219,7 @@ jobs:
             deb_arch: arm64
             rpm_arch: aarch64
     env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
       DEB_ARCH: ${{ matrix.deb_arch }}
@@ -204,16 +227,26 @@ jobs:
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-${{ matrix.rpm_arch }}
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
 
-      - name: Install GTK4, packaging tools & appimagetool
+      - name: Install GTK4, lld, packaging tools & appimagetool
         shell: bash
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config file clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev squashfs-tools
-          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config file clang lld libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev patchelf rpm dpkg-dev squashfs-tools
+          sudo apt-get install -y --no-install-recommends libfuse2t64 || sudo apt-get install -y --no-install-recommends libfuse2 || true
           sudo curl -fsSL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${RPM_ARCH}.AppImage" -o /usr/local/bin/appimagetool
           sudo chmod +x /usr/local/bin/appimagetool
 
@@ -271,16 +304,27 @@ jobs:
             nsh_arch: x86_64
             rust_target: x86_64-apple-darwin
     env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
       PKG_ARCH: ${{ matrix.pkg_arch }}
       NSH_ARCH: ${{ matrix.nsh_arch }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_target }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-${{ matrix.pkg_arch }}
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
 
       - name: Setup NSH CLI
         uses: native-shell/setup-nsh@v1
@@ -313,14 +357,25 @@ jobs:
     needs: [meta]
     runs-on: macos-latest
     env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ios-arm64
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
 
       - name: Setup NSH CLI & iOS runtime
         uses: native-shell/setup-nsh@v1
@@ -354,10 +409,14 @@ jobs:
     needs: [meta]
     runs-on: ubuntu-24.04
     env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -366,6 +425,19 @@ jobs:
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-multi
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
+
+      - name: Install clang & lld (for host proc-macros and describe build)
+        shell: bash
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
 
       - name: Decode Android release keystore (if configured)
         id: keystore
@@ -467,21 +539,32 @@ jobs:
     needs: [meta]
     runs-on: ubuntu-24.04
     env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web-wasm32
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
 
-      - name: Install clang, LLVM & zip (for wasm32 C dependencies)
+      - name: Install clang, LLVM, lld & zip (for host & wasm32 C dependencies)
         shell: bash
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
           sudo apt-get update
-          sudo apt-get install -y clang llvm libclang-dev zip unzip
+          sudo apt-get install -y --no-install-recommends clang llvm libclang-dev lld zip unzip
 
       - name: Setup NSH CLI & Web runtime
         uses: native-shell/setup-nsh@v1
@@ -522,6 +605,9 @@ jobs:
     steps:
       - name: Checkout repository (for CHANGELOG.md & Cargo.toml)
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Install Rust toolchain (for crates.io publish)
         uses: dtolnay/rust-toolchain@stable
@@ -653,6 +739,13 @@ jobs:
         id: crates_auth
         if: steps.crates_check.outputs.already_published != 'true'
         uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Install clang & lld (for crates.io verification build)
+        if: steps.crates_check.outputs.already_published != 'true'
+        shell: bash
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
 
       - name: Publish nsh-miuix to crates.io
         if: steps.crates_check.outputs.already_published != 'true'

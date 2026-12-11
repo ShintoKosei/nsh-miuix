@@ -51,7 +51,22 @@ struct RecordedBatch {
 fn start_with_observer<C: Component<Props = ()>>(
     w: f32,
     h: f32,
-) -> (Headless, Arc<Mutex<Vec<RecordedBatch>>>) {
+) -> (crate::TestApp, Arc<Mutex<Vec<RecordedBatch>>>) {
+    start_with_observer_mode::<C>(w, h, false)
+}
+
+fn start_exclusive_with_observer<C: Component<Props = ()>>(
+    w: f32,
+    h: f32,
+) -> (crate::TestApp, Arc<Mutex<Vec<RecordedBatch>>>) {
+    start_with_observer_mode::<C>(w, h, true)
+}
+
+fn start_with_observer_mode<C: Component<Props = ()>>(
+    w: f32,
+    h: f32,
+    exclusive: bool,
+) -> (crate::TestApp, Arc<Mutex<Vec<RecordedBatch>>>) {
     let mut config = EngineConfig {
         viewport: Viewport::new(px(w), px(h)),
         environment: Environment {
@@ -62,7 +77,11 @@ fn start_with_observer<C: Component<Props = ()>>(
         ..EngineConfig::new(nsh_testing::windowed_root::<C>())
     };
     config.clock = Clock::manual(SystemTime::UNIX_EPOCH);
-    let mut app = Headless::start(config).unwrap();
+    let mut app = if exclusive {
+        crate::start_exclusive_headless(config)
+    } else {
+        crate::start_headless(config)
+    };
 
     let log: Arc<Mutex<Vec<RecordedBatch>>> = Arc::new(Mutex::new(Vec::new()));
     let log_cb = Arc::clone(&log);
@@ -3387,7 +3406,7 @@ fn Polish7Harness() -> impl IntoElement {
 
 #[test]
 fn polish7_concentric_capsules_bg_sleep_volume_and_snackbar_exit() {
-    let (mut app, _log) = start_with_observer::<Polish7Harness>(1000.0, 800.0);
+    let (mut app, _log) = start_exclusive_with_observer::<Polish7Harness>(1000.0, 800.0);
 
     app.wait_for("id:glass-nav-bar-capsule").unwrap();
     app.wait_for("id:glass-nav-bar-indicator").unwrap();
@@ -3882,8 +3901,9 @@ fn ScrollHapticAndPagerHarness() -> impl IntoElement {
 
 #[test]
 fn scrollbar_insets_scroll_end_haptic_and_pager_user_scroll_arbitration() {
+    let (mut app, _log) =
+        start_exclusive_with_observer::<ScrollHapticAndPagerHarness>(800.0, 600.0);
     reset_scroll_end_haptic_count();
-    let (mut app, _log) = start_with_observer::<ScrollHapticAndPagerHarness>(800.0, 600.0);
 
     // 1. Scrollbar track honors top_inset(48) and bottom_inset(64)
     let sa_box = app

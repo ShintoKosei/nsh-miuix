@@ -20,9 +20,8 @@ use nsh_miuix::{
     search_bar, spinner_preference, tab, tab_row, text_button, text_field, theme_scope, toaster,
     tooltip, top_app_bar, vertical_divider, vertical_slider,
 };
-use nsh_testing::Headless;
 
-fn start_app<C: nsh_core::element::Component<Props = (), Event = NoEvent>>() -> Headless {
+fn start_app<C: nsh_core::element::Component<Props = (), Event = NoEvent>>() -> crate::TestApp {
     let config = EngineConfig {
         viewport: Viewport::new(px(1080.0), px(760.0)),
         environment: Environment {
@@ -32,7 +31,7 @@ fn start_app<C: nsh_core::element::Component<Props = (), Event = NoEvent>>() -> 
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<C>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app
 }

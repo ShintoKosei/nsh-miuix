@@ -12,11 +12,20 @@ on:
       - "assets/**"
       - "Cargo.toml"
       - "Cargo.lock"
+      - ".cargo/config.toml"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: "sparse"
+  CARGO_NET_RETRY: "3"
+  CARGO_TERM_COLOR: "always"
 
 concurrency:
   group: docs-${{ github.ref }}
@@ -29,16 +38,17 @@ jobs:
     env:
       CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Install clang and LLVM (for wasm32 C dependencies)
+      - name: Install clang, LLVM & lld (for host & wasm32 C dependencies)
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
-          sudo apt-get update && sudo apt-get install -y clang llvm libclang-dev
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm libclang-dev lld
 
       - name: Install Rust stable + wasm32 target
         uses: dtolnay/rust-toolchain@stable
@@ -47,6 +57,13 @@ jobs:
 
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web-wasm32
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
 
       - name: Setup NSH CLI & Web runtime
         uses: native-shell/setup-nsh@v1
@@ -72,6 +89,16 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+
+      - name: Cache Bun & VitePress dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.bun/install/cache
+            docs/node_modules
+          key: bun-${{ runner.os }}-${{ hashFiles('docs/bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
 
       - name: Install VitePress dependencies & Build Docs
         working-directory: docs

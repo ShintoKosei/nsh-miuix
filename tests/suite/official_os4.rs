@@ -11,9 +11,8 @@ use nsh_miuix::{
     navigation_bar_item, navigation_rail, navigation_rail_item, rich_tooltip, scaffold,
     scroll_area, text_field, top_app_bar,
 };
-use nsh_testing::Headless;
 
-fn start_with_size<C: Component<Props = ()>>(w: f32, h: f32) -> Headless {
+fn start_with_size<C: Component<Props = ()>>(w: f32, h: f32) -> crate::TestApp {
     let config = EngineConfig {
         viewport: Viewport::new(px(w), px(h)),
         environment: Environment {
@@ -23,7 +22,7 @@ fn start_with_size<C: Component<Props = ()>>(w: f32, h: f32) -> Headless {
         },
         ..EngineConfig::new(nsh_testing::windowed_root::<C>())
     };
-    let mut app = Headless::start(config).unwrap();
+    let mut app = crate::start_headless(config);
     app.first_render().unwrap();
     app
 }
