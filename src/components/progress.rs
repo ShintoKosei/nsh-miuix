@@ -101,7 +101,7 @@ fn track_determinate_progress(
     let loop_ms = stored(0.0_f32);
     let page_active = use_context::<PageActiveContext>();
     let is_looping = computed(move || looping.get() && !indeterminate.get());
-    let run_loop = computed(move || is_looping.get() && page_active.map_or(true, |c| c.0.get()));
+    let run_loop = computed(move || is_looping.get() && page_active.is_none_or(|c| c.0.get()));
     let val_memo = computed(move || (value.get() / 100.0_f32).clamp(0.0, 1.0));
     let first_val = stored(true);
     let last_val = stored(init_val);
@@ -337,7 +337,7 @@ pub fn ProgressIndicator(props: ProgressIndicatorProps, _cx: Scope<NoEvent>) -> 
             let page_active = use_context::<PageActiveContext>();
             let is_indet = computed(move || indeterminate.get());
             let run_indet =
-                computed(move || is_indet.get() && page_active.map_or(true, |c| c.0.get()));
+                computed(move || is_indet.get() && page_active.is_none_or(|c| c.0.get()));
             effect(move || {
                 let on = run_indet.get();
                 let measured_w = track_w.get();

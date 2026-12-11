@@ -8,6 +8,7 @@
 
 基于纯安全 Rust 编写的 [Native Shell](https://github.com/longbridge/nsh) 原生模块（[nshm](https://nsh.dev/docs/nshm)，`#[native_module("nsh-miuix")]`），遵循 Xiaomi HyperOS 4 与 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（`v0.9.5+`）设计规范原生实现 —— 一套 Rust 核心同时驱动 **TSX** 与 **Rust** 跨平台应用。
 
+[![CI](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml/badge.svg)](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml)
 [![NSH](https://img.shields.io/badge/NSH-0.9-16A34A)](https://nsh.dev)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%7C%201.97%2B-DEA584?logo=rust&logoColor=white)](https://github.com/ShintoKosei/nsh-miuix)
 [![Docs](https://img.shields.io/badge/文档-nsh--miuix.8526.nl-3482FF)](https://nsh-miuix.8526.nl/zh_CN/)

@@ -27,3 +27,12 @@ rustflags = ["-C", "split-debuginfo=unpacked"]
 
 [target.x86_64-apple-darwin]
 rustflags = ["-C", "split-debuginfo=unpacked"]
+
+# 覆盖 gallery/.nsh/rust/Cargo.toml 中 nsh package 的单线程 fat LTO 为多核并行 ThinLTO
+[profile.web]
+lto = "thin"
+codegen-units = 16
+
+[profile.runner]
+lto = "thin"
+codegen-units = 8

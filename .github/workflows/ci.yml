@@ -1,0 +1,390 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "**.md"
+      - "LICENSE"
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: "sparse"
+  CARGO_NET_RETRY: "3"
+  CARGO_TERM_COLOR: "always"
+  # 覆盖 gallery/.nsh/rust/Cargo.toml [profile.web] 的单线程 fat LTO 为多核并行 ThinLTO
+  CARGO_PROFILE_WEB_LTO: "thin"
+  CARGO_PROFILE_WEB_CODEGEN_UNITS: "16"
+
+jobs:
+  pr-governance:
+    name: PR Governance
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Check Semantic PR Title
+        uses: amannn/action-semantic-pull-request@v6
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            refactor
+            docs
+            style
+            test
+            build
+            ci
+            chore
+            revert
+          validateSingleCommit: false
+
+      - name: Auto Area Labeler
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/labeler@v6
+        with:
+          configuration-path: .github/labeler.yml
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+
+  rust-quality:
+    name: Rust Quality (Fmt, Clippy, Deny, Nextest & Package)
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+    outputs:
+      crate_size_kb: ${{ steps.pkg.outputs.crate_size_kb }}
+      crate_files: ${{ steps.pkg.outputs.crate_files }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install clang & lld
+        shell: bash
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+
+      - name: Install Rust stable (rustfmt, clippy, wasm32)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-x86_64
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
+
+      - name: Install cargo-nextest & cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest,cargo-deny
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (-D warnings)
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Cargo Deny (advisories, bans, licenses, sources)
+        run: cargo deny check advisories bans licenses sources
+
+      - name: Run unit & integration tests (nextest + doctests)
+        run: |
+          cargo nextest run
+          cargo test --doc
+
+      - name: Check wasm32-unknown-unknown target
+        run: cargo check --target wasm32-unknown-unknown
+
+      - name: Verify crates.io package & measure size
+        id: pkg
+        shell: bash
+        run: |
+          cargo package --locked --allow-dirty
+          CRATE_FILE="$(find "${CARGO_TARGET_DIR}/package" -maxdepth 1 -name 'nsh-miuix-*.crate' | sort -V | tail -n 1)"
+          test -s "$CRATE_FILE"
+          CRATE_BYTES="$(stat -c%s "$CRATE_FILE")"
+          CRATE_KB="$(( (CRATE_BYTES + 512) / 1024 ))"
+          CRATE_FILES="$(tar -tzf "$CRATE_FILE" | wc -l | tr -d ' ')"
+          echo "Packaged ${CRATE_FILE}: ${CRATE_KB} KB (${CRATE_FILES} files)"
+          echo "crate_size_kb=${CRATE_KB}" >> "$GITHUB_OUTPUT"
+          echo "crate_files=${CRATE_FILES}" >> "$GITHUB_OUTPUT"
+
+  cross-host-check:
+    name: Cross-Host Check (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: Windows x86_64
+            cache_key: windows-x86_64
+          - os: macos-latest
+            label: macOS aarch64
+            cache_key: macos-aarch64
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.cache_key }}
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
+
+      - name: Check all targets
+        run: cargo check --all-targets
+
+  gallery-and-docs:
+    name: Gallery UI Tests, Web Wasm & Docs
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+    outputs:
+      wasm_size_kb: ${{ steps.web.outputs.wasm_size_kb }}
+      bundle_size_kb: ${{ steps.web.outputs.bundle_size_kb }}
+      web_total_kb: ${{ steps.web.outputs.web_total_kb }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install clang, LLVM & lld
+        shell: bash
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm libclang-dev lld
+
+      - name: Install Rust stable + wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web-wasm32
+          cache-on-failure: true
+          cache-all-crates: true
+          cache-targets: false
+          cache-directories: |
+            target-nsh
+
+      - name: Setup NSH CLI & Web runtime
+        uses: native-shell/setup-nsh@v1
+        with:
+          components: web
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Cache Bun & VitePress dependencies
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.bun/install/cache
+            docs/node_modules
+          key: bun-${{ runner.os }}-${{ hashFiles('docs/bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Gallery TSX check & Headless UI tests
+        working-directory: gallery
+        run: |
+          nsh check
+          nsh test
+
+      - name: Build Web Wasm Demo & measure bundle size
+        id: web
+        shell: bash
+        working-directory: gallery
+        env:
+          AR_wasm32_unknown_unknown: llvm-ar
+        run: |
+          rm -rf out-web
+          nsh package --target web -o out-web
+          WEB_DIR="$(dirname "$(find out-web -maxdepth 3 -name 'index.html' | head -n 1)")"
+          test -f "$WEB_DIR/index.html"
+          WASM_BYTES="$(find "$WEB_DIR" -name '*.wasm' -exec stat -c%s {} + | awk '{s+=$1} END {print s+0}')"
+          BUNDLE_BYTES="$(find "$WEB_DIR" \( -name '*.js' -o -name '*.nshc' \) -exec stat -c%s {} + | awk '{s+=$1} END {print s+0}')"
+          TOTAL_BYTES="$(du -sb "$WEB_DIR" | awk '{print $1}')"
+          WASM_KB="$(( (WASM_BYTES + 512) / 1024 ))"
+          BUNDLE_KB="$(( (BUNDLE_BYTES + 512) / 1024 ))"
+          TOTAL_KB="$(( (TOTAL_BYTES + 512) / 1024 ))"
+          echo "Web Wasm bundle: wasm=${WASM_KB} KB, js/nshc=${BUNDLE_KB} KB, total=${TOTAL_KB} KB"
+          echo "wasm_size_kb=${WASM_KB}" >> "$GITHUB_OUTPUT"
+          echo "bundle_size_kb=${BUNDLE_KB}" >> "$GITHUB_OUTPUT"
+          echo "web_total_kb=${TOTAL_KB}" >> "$GITHUB_OUTPUT"
+
+      - name: Build VitePress Docs
+        working-directory: docs
+        run: |
+          bun install --frozen-lockfile
+          bun run docs:build
+
+  ci-gate:
+    name: CI Gate
+    needs: [pr-governance, rust-quality, cross-host-check, gallery-and-docs]
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Publish CI Summary & Upsert PR Report Bot Comment
+        uses: actions/github-script@v9
+        env:
+          RES_GOV: ${{ needs.pr-governance.result }}
+          RES_RUST: ${{ needs.rust-quality.result }}
+          RES_CROSS: ${{ needs.cross-host-check.result }}
+          RES_GALLERY: ${{ needs.gallery-and-docs.result }}
+          CRATE_SIZE_KB: ${{ needs.rust-quality.outputs.crate_size_kb }}
+          CRATE_FILES: ${{ needs.rust-quality.outputs.crate_files }}
+          WASM_SIZE_KB: ${{ needs.gallery-and-docs.outputs.wasm_size_kb }}
+          BUNDLE_SIZE_KB: ${{ needs.gallery-and-docs.outputs.bundle_size_kb }}
+          WEB_TOTAL_KB: ${{ needs.gallery-and-docs.outputs.web_total_kb }}
+        with:
+          script: |
+            const fs = require("node:fs");
+            const badge = (r) => {
+              if (r === "success") return "✅ Passed";
+              if (r === "skipped") return "⏭️ Skipped";
+              if (r === "cancelled") return "⚠️ Cancelled";
+              return "❌ Failed";
+            };
+            const crateKb = Number(process.env.CRATE_SIZE_KB || 0);
+            const cratePct = crateKb > 0 ? ((crateKb / 10240) * 100).toFixed(1) : "—";
+            const crateInfo = crateKb > 0
+              ? `\`${crateKb} KB / 10 MB\` (${cratePct}%, ${process.env.CRATE_FILES || "?"} files)`
+              : "—";
+            const wasmKb = Number(process.env.WASM_SIZE_KB || 0);
+            const bundleKb = Number(process.env.BUNDLE_SIZE_KB || 0);
+            const totalKb = Number(process.env.WEB_TOTAL_KB || 0);
+            const webInfo = totalKb > 0
+              ? `\`.wasm\`: \`${wasmKb} KB\` · \`.js/.nshc\`: \`${bundleKb} KB\` · Total: \`${totalKb} KB\``
+              : "—";
+            const sha = (context.payload.pull_request?.head?.sha || context.sha || "").slice(0, 7);
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+
+            const marker = "<!-- nsh-miuix-pr-bot -->";
+            const body = [
+              marker,
+              `### 🤖 nsh-miuix CI Report (\`${sha}\`)`,
+              "",
+              "| Check | Status | Details |",
+              "| :--- | :--- | :--- |",
+              `| PR Governance (Title / Labels / Deps) | ${badge(process.env.RES_GOV)} | Semantic title, area labels & dependency review |`,
+              `| Rust Quality (Fmt / Clippy / Deny / Nextest) | ${badge(process.env.RES_RUST)} | \`.crate\`: ${crateInfo} |`,
+              `| Cross-Host Check (Windows & macOS) | ${badge(process.env.RES_CROSS)} | \`cargo check --all-targets\` |`,
+              `| Gallery UI Tests, Web Wasm & Docs | ${badge(process.env.RES_GALLERY)} | ${webInfo} |`,
+              "",
+              `[View full workflow run](${runUrl})`,
+            ].join("\n");
+
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, body + "\n");
+            }
+
+            const pr = context.payload.pull_request;
+            const isSameRepo =
+              context.eventName === "pull_request" &&
+              pr &&
+              pr.head?.repo?.full_name === `${context.repo.owner}/${context.repo.repo}`;
+
+            if (!isSameRepo) {
+              core.info("Skipping PR comment upsert (not a same-repo pull_request event).");
+              return;
+            }
+
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: pr.number,
+              per_page: 100,
+            });
+            const existing = comments.find(
+              (c) => c.user?.type === "Bot" && typeof c.body === "string" && c.body.includes(marker)
+            );
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                body,
+              });
+            }
+
+      - name: Enforce Required CI Gate
+        shell: bash
+        env:
+          RES_GOV: ${{ needs.pr-governance.result }}
+          RES_RUST: ${{ needs.rust-quality.result }}
+          RES_CROSS: ${{ needs.cross-host-check.result }}
+          RES_GALLERY: ${{ needs.gallery-and-docs.result }}
+        run: |
+          if [ "$RES_GOV" != "success" ] && [ "$RES_GOV" != "skipped" ]; then
+            echo "ERROR: pr-governance status=$RES_GOV" >&2
+            exit 1
+          fi
+          for name_res in "rust-quality:$RES_RUST" "cross-host-check:$RES_CROSS" "gallery-and-docs:$RES_GALLERY"; do
+            name="${name_res%%:*}"
+            res="${name_res##*:}"
+            if [ "$res" != "success" ]; then
+              echo "ERROR: $name status=$res" >&2
+              exit 1
+            fi
+          done
+          echo "All required CI gates passed."

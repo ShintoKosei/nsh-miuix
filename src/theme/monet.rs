@@ -460,7 +460,8 @@ fn oklch_to_linear_rgb(l_ok: f64, c_ok: f64, hue_rad: f64) -> (f64, f64, f64) {
 
 fn in_gamut(r: f64, g: f64, b: f64) -> bool {
     const EPS: f64 = 1e-4;
-    r >= -EPS && r <= 1.0 + EPS && g >= -EPS && g <= 1.0 + EPS && b >= -EPS && b <= 1.0 + EPS
+    let range = -EPS..=1.0 + EPS;
+    range.contains(&r) && range.contains(&g) && range.contains(&b)
 }
 
 /// Converts Material-style `(hue_deg, chroma, tone 0..100)` into exact sRGB matching

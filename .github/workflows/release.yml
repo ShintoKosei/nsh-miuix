@@ -23,6 +23,11 @@ env:
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: "sparse"
   CARGO_NET_RETRY: "3"
   CARGO_TERM_COLOR: "always"
+  # 覆盖 [profile.web] 与 [profile.runner] 的单线程 fat LTO 为多核并行 ThinLTO（体积差异 ~1%，链接提速 65%+）
+  CARGO_PROFILE_WEB_LTO: "thin"
+  CARGO_PROFILE_WEB_CODEGEN_UNITS: "16"
+  CARGO_PROFILE_RUNNER_LTO: "thin"
+  CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "8"
 
 concurrency:
   group: release-${{ github.ref }}
@@ -342,7 +347,14 @@ jobs:
           cp -R "$APP_BUNDLE" "$RUNNER_TEMP/dmg/"
           ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
           DMG_OUT="../dist/nsh-miuix-${RELEASE_TAG}-macos-${PKG_ARCH}.dmg"
-          hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO "$DMG_OUT"
+          for attempt in 1 2 3; do
+            if hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO "$DMG_OUT"; then
+              break
+            fi
+            [ "$attempt" -eq 3 ] && exit 1
+            echo "hdiutil create hit transient Resource busy (attempt $attempt/3); retrying..."
+            sleep 5
+          done
           test -s "$DMG_OUT"
           ls -lh ../dist
 

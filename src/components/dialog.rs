@@ -7,7 +7,7 @@
 //! - OS4 `GlassDialogSurface` approximates Compose's 3-layer `ScrimBackdrop` + `60.dp`
 //!   runtime blur shader (`GlassMaterials.kt:51-65`) using Direct2D `backdrop_blur(36px)`
 //!   + `backdrop_saturate(1.45)` + translucent `DIALOG_GLASS_BACKGROUND` and `1px` specular
-//!   border because `nsh-core 0.8.1` does not expose custom multi-pass blend-mode shaders.
+//!     border because `nsh-core 0.8.1` does not expose custom multi-pass blend-mode shaders.
 
 use nsh_base::dialog as base_dialog;
 use nsh_core::{element::animated_value, prelude::*};

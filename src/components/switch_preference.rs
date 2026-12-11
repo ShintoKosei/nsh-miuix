@@ -57,7 +57,7 @@ pub fn SwitchPreference(
         cx.emit(SwitchPreferenceEvent::Change(next));
     });
 
-    let root = press_ctrl.bind(
+    press_ctrl.bind(
         view()
             .accessible(true)
             .disabled(disabled)
@@ -117,7 +117,5 @@ pub fn SwitchPreference(
                     .child(preference_text_column(props.title, props.summary, disabled)),
             )
             .child(track),
-    );
-
-    root
+    )
 }

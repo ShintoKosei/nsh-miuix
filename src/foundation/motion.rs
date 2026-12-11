@@ -442,7 +442,7 @@ pub fn wheel_spring() -> Spring {
 pub(crate) fn spin_angle(active: impl Fn() -> bool + 'static, period_ms: f32) -> AnimatedValue {
     let angle = animated_value(0.0);
     let page_active = use_context::<PageActiveContext>();
-    let active = computed(move || active() && page_active.map_or(true, |c| c.0.get()));
+    let active = computed(move || active() && page_active.is_none_or(|c| c.0.get()));
     effect(move || {
         let on = active.get();
         let reduced = reduce_motion();

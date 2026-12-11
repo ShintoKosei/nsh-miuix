@@ -610,7 +610,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         .style_when(effective_large, |s| s.overflow_hidden())
         .on_layout(move |b: &Bounds<Points>| {
             if let Some(sc) = scaffold_ctx
-                && page_active_ctx.map_or(true, |p| p.0.get_untracked())
+                && page_active_ctx.is_none_or(|p| p.0.get_untracked())
                 && b.size.height.0 > 1.0
             {
                 let _ = sc.top_bar_owner.try_with(|v| *v = my_bar_id);

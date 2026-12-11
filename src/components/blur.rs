@@ -5,7 +5,7 @@
 //! `miuix-material` (`EdgeStroke.kt`, `GlassMaterials.kt`), and `ColorBlendToken.kt`.
 
 use std::{
-    f32::consts::FRAC_PI_2,
+    f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2},
     sync::{
         OnceLock,
         atomic::{AtomicU64, Ordering},
@@ -249,7 +249,7 @@ fn build_edge_stroke_drawing(w: f32, h: f32, corner_r: f32, sz: EdgeStrokeSize) 
     }
 
     // Two opposing diagonal specular light vectors matching `EdgeStroke.kt` (`L1` top-left, `L2` bottom-right).
-    let (l1x, l1y) = (-0.7071_f32, -0.7071_f32);
+    let (l1x, l1y) = (-FRAC_1_SQRT_2, -FRAC_1_SQRT_2);
     let (l2x, l2y) = (0.6402_f32, 0.7682_f32);
 
     let mut p = Painter::new()
@@ -1165,7 +1165,7 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
     );
 
     let cfg_memo = computed(move || {
-        let active = page_active_ctx.map_or(true, |c| c.0.get());
+        let active = page_active_ctx.is_none_or(|c| c.0.get());
         (variant.get(), is_dynamic.get(), active, t.is_dark())
     });
     effect(move || {
@@ -1196,7 +1196,7 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
             });
             publish(v, cur_t, cur_stage, true, dark_now);
             driver.start(move |dt| {
-                if !page_active_ctx.map_or(true, |c| c.0.get_untracked())
+                if !page_active_ctx.is_none_or(|c| c.0.get_untracked())
                     || !is_dynamic.get_untracked()
                     || reduce_motion()
                 {

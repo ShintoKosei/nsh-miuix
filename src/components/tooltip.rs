@@ -5,7 +5,7 @@
 //! - Leaving a `RichTooltip` trigger keeps the card open across a grace window so the
 //!   pointer can travel onto the bubble and click its action (`"Got it"`); leaving both
 //!   trigger and bubble closes smoothly (while also supporting click/press/Escape/outside).
-
+//!
 //! Engine boundary (`nsh-core 0.8.1`):
 //! - `nsh_base::tooltip` (`PlainTooltip`) manages a single open/close transition style without
 //!   separate enter/exit spring curves or mobile touch long-press gating; desktop hover (`0ms`)

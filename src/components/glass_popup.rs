@@ -30,10 +30,13 @@ use nsh_core::{element::ElementRef, prelude::*};
 
 static NEXT_POPUP_ID: AtomicU64 = AtomicU64::new(1);
 
+type ActivePopupEntry = (u64, Rc<dyn Fn()>);
+type CloseCallback = Rc<dyn Fn(OpenChangeReason)>;
+
 thread_local! {
     /// Global single-active popup mutex so opening any popup automatically closes any
     /// previously active popup (`DropdownMenu` / `DropdownPreference` / `SpinnerPreference`).
-    static ACTIVE_POPUP: RefCell<Option<(u64, Rc<dyn Fn()>)>> = const { RefCell::new(None) };
+    static ACTIVE_POPUP: RefCell<Option<ActivePopupEntry>> = const { RefCell::new(None) };
 }
 
 use crate::{
@@ -85,7 +88,7 @@ pub(crate) struct GlassPopupConfig {
 /// Context provided to popup items so selecting an item closes the enclosing popup cleanly.
 #[derive(Clone, Copy)]
 pub(crate) struct GlassPopupContext {
-    close_fn: Stored<Option<Rc<dyn Fn(OpenChangeReason)>>>,
+    close_fn: Stored<Option<CloseCallback>>,
 }
 
 impl GlassPopupContext {

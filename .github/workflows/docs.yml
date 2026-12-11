@@ -26,6 +26,9 @@ env:
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: "sparse"
   CARGO_NET_RETRY: "3"
   CARGO_TERM_COLOR: "always"
+  # 覆盖 gallery/.nsh/rust/Cargo.toml [profile.web] 的单线程 fat LTO 为多核并行 ThinLTO
+  CARGO_PROFILE_WEB_LTO: "thin"
+  CARGO_PROFILE_WEB_CODEGEN_UNITS: "16"
 
 concurrency:
   group: docs-${{ github.ref }}
@@ -91,7 +94,7 @@ jobs:
           bun-version: latest
 
       - name: Cache Bun & VitePress dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             ~/.bun/install/cache

@@ -8,6 +8,7 @@
 
 A safe Rust UI component library built as a single [nshm](https://nsh.dev/docs/nshm) (`#[native_module("nsh-miuix")]`) for [Native Shell](https://github.com/longbridge/nsh), natively implementing the Xiaomi HyperOS 4 design language aligned with the [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (`v0.9.5+`) specification — one native core shared across **TSX** and **Rust** applications.
 
+[![CI](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml/badge.svg)](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml)
 [![NSH](https://img.shields.io/badge/NSH-0.9-16A34A)](https://nsh.dev)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%7C%201.97%2B-DEA584?logo=rust&logoColor=white)](https://github.com/ShintoKosei/nsh-miuix)
 [![Docs](https://img.shields.io/badge/Docs-nsh--miuix.8526.nl-3482FF)](https://nsh-miuix.8526.nl)

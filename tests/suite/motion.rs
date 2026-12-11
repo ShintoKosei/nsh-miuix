@@ -5897,7 +5897,7 @@ fn v090_expanded_rail_snap_progress_streaming_star_card_and_popup_scrollbar() {
         "Streaming Linear progress must advance live to ~52% (track={track_w:.1}, w_zero={w_zero:.1}, w_mid={w_mid:.1})"
     );
     assert!(
-        c_mid >= 48.0 && c_mid <= 56.0,
+        (48.0..=56.0).contains(&c_mid),
         "Streaming Circular progress must advance live to ~52% without coroutine freeze: c_mid={c_mid:.1}"
     );
     // Pump remaining 12 steps (52 -> 100%)
@@ -6096,7 +6096,7 @@ fn progress_looping_reverse_waveform_canvas_and_inactive_zero_work() {
     let l500 = linear_pct(&mut app);
     let c500 = circ_pct(&mut app);
     assert!(
-        l500 >= 30.0 && l500 <= 92.0 && c500 >= 30.0 && c500 <= 92.0,
+        (30.0..=92.0).contains(&l500) && (30.0..=92.0).contains(&c500),
         "t=500ms must be smoothly rising mid-leg: linear={l500:.1}%, circular={c500:.1}%"
     );
 
@@ -6114,10 +6114,8 @@ fn progress_looping_reverse_waveform_canvas_and_inactive_zero_work() {
     let l1500 = linear_pct(&mut app);
     let c1500 = circ_pct(&mut app);
     assert!(
-        l1500 >= 30.0
-            && l1500 <= 92.0
-            && c1500 >= 30.0
-            && c1500 <= 92.0
+        (30.0..=92.0).contains(&l1500)
+            && (30.0..=92.0).contains(&c1500)
             && (l1500 - l500).abs() <= 14.0
             && (c1500 - c500).abs() <= 14.0,
         "t=1500ms must descend symmetrically (t500=({l500:.1},{c500:.1}), t1500=({l1500:.1},{c1500:.1}))"
@@ -6295,7 +6293,7 @@ fn scroll_area_gesture_scroll_opt_in_drag_inertia_and_arbitration() {
     .unwrap();
     let oy_held = parse_oy(&mut app);
     assert!(
-        oy_held >= 140 && oy_held <= 190,
+        (140..=190).contains(&oy_held),
         "Gesture scroll drag_and_hold (-180px) must track 1:1 (oy_held={oy_held})"
     );
     app.run_for(Duration::from_millis(120)).unwrap();

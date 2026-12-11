@@ -1,0 +1,91 @@
+name: Dependabot Auto-Approve & Auto-Merge
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge:
+    name: Auto-Approve Eligible Dependabot PRs
+    if: >-
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+      contents: write
+    steps:
+      - name: Evaluate Semver Update & Enable Auto-Merge
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+
+            const { data: files } = await github.rest.pulls.listFiles({
+              owner,
+              repo,
+              pull_number: pr.number,
+              per_page: 100,
+            });
+            const isActionsOnly =
+              files.length > 0 && files.every((f) => f.filename.startsWith(".github/"));
+
+            const text = `${pr.title || ""}\n${pr.body || ""}`;
+            const re = /\bfrom\s+v?(\d+)(?:\.(\d+))?(?:\.(\d+))?\s+to\s+v?(\d+)(?:\.(\d+))?(?:\.(\d+))?\b/gi;
+            const bumps = [];
+            let m;
+            while ((m = re.exec(text)) !== null) {
+              const oldMaj = Number(m[1]);
+              const oldMin = m[2] !== undefined ? Number(m[2]) : null;
+              const oldPat = m[3] !== undefined ? Number(m[3]) : null;
+              const newMaj = Number(m[4]);
+              const newMin = m[5] !== undefined ? Number(m[5]) : null;
+              const newPat = m[6] !== undefined ? Number(m[6]) : null;
+              if (newMaj !== oldMaj) {
+                bumps.push("major");
+              } else if (newMin !== oldMin) {
+                bumps.push("minor");
+              } else if (newPat !== oldPat) {
+                bumps.push("patch");
+              }
+            }
+
+            core.info(`Changed files=${files.length}, isActionsOnly=${isActionsOnly}, bumps=${JSON.stringify(bumps)}`);
+
+            if (bumps.length === 0) {
+              core.notice("No parseable semver transitions found; skipping auto-approve.");
+              return;
+            }
+            const eligible = bumps.every(
+              (b) => b === "patch" || (isActionsOnly && b === "minor")
+            );
+            if (!eligible) {
+              core.info("Contains major (or non-Actions minor) update; leaving for manual review.");
+              return;
+            }
+
+            await github.rest.pulls.createReview({
+              owner,
+              repo,
+              pull_number: pr.number,
+              event: "APPROVE",
+              body: `Auto-approved eligible Dependabot update (${isActionsOnly ? "github-actions" : "dependency"}: ${[...new Set(bumps)].join(", ")}).`,
+            });
+
+            try {
+              await github.graphql(
+                `mutation($prId: ID!) {
+                  enablePullRequestAutoMerge(input: { pullRequestId: $prId, mergeMethod: SQUASH }) {
+                    pullRequest { autoMergeRequest { enabledAt } }
+                  }
+                }`,
+                { prId: pr.node_id }
+              );
+              core.info("Auto-merge (SQUASH) enabled for Dependabot PR.");
+            } catch (err) {
+              core.notice(`Auto-merge skipped (enable "Allow auto-merge" in repo settings if desired): ${err.message}`);
+            }

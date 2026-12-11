@@ -489,7 +489,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
     let haptic_enabled = move || {
         haptic_override
             .get_untracked()
-            .unwrap_or_else(|| haptic_ctx.map_or(true, |c| c.0.get_untracked()))
+            .unwrap_or_else(|| haptic_ctx.is_none_or(|c| c.0.get_untracked()))
     };
     // `OverScroll.kt` vertical/horizontal boundary elasticity & gesture drag state
     let overscroll_y = animated_value(0.0);
@@ -1053,10 +1053,8 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 gesture_locked_out.replace(false);
                 inertia_driver.stop();
             }
-            TouchPhase::End | TouchPhase::Cancel => {
-                if owns_horiz_lock {
-                    horiz_lock.clear();
-                }
+            TouchPhase::End | TouchPhase::Cancel if owns_horiz_lock => {
+                horiz_lock.clear();
             }
             _ => {}
         })

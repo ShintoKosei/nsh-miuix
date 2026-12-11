@@ -594,10 +594,10 @@ pub fn NavStack(props: NavStackProps, cx: Scope<NavStackEvent>) -> impl IntoElem
     let parent_active = use_context::<PageActiveContext>();
     let nav_base_active = computed(move || {
         (!mounted.get() || closing.get() || swiping.get())
-            && parent_active.map_or(true, |p| p.0.get())
+            && parent_active.is_none_or(|p| p.0.get())
     });
     let nav_top_active =
-        computed(move || open.get() && !closing.get() && parent_active.map_or(true, |p| p.0.get()));
+        computed(move || open.get() && !closing.get() && parent_active.is_none_or(|p| p.0.get()));
     provide_context(NavStackBaseActive(nav_base_active));
     provide_context(PageActiveContext(nav_base_active));
 
@@ -1312,7 +1312,7 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         let host_active = if let Some(base) = nav_base_active {
             base.0.get()
         } else {
-            parent_active.map_or(true, |p| p.0.get())
+            parent_active.is_none_or(|p| p.0.get())
         };
         is_active.get() && !closing.get() && host_active
     });
@@ -1321,7 +1321,7 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     // project directly): covered/inactive panes freeze scale during Global Scale spring flight
     // and sync once upon settle.
     provide_gated_scale(move || {
-        (is_active.get() || closing.get()) && nav_base_active.map_or(true, |b| b.0.get())
+        (is_active.get() || closing.get()) && nav_base_active.is_none_or(|b| b.0.get())
     });
 
     // Live finger tracking during interactive `TabDeck` horizontal swipe.

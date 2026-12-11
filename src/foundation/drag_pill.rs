@@ -12,8 +12,8 @@
 //!   button contraction, preserving instantaneous spring velocity).
 //! - 100% zero-Taffy-relayout 3-piece GPU compositor capsule (`left cap` + `mid rect`
 //!   + `right cap` driven exclusively by `AnimatedValue` transforms, with CSS group
-//!   flattening on Web for 0px gap / 0% overlap seam at every DPR & scale) plus
-//!   VSync frame coalescing for high-frequency `pointermove` events.
+//!     flattening on Web for 0px gap / 0% overlap seam at every DPR & scale) plus
+//!     VSync frame coalescing for high-frequency `pointermove` events.
 
 use nsh_core::{
     TransformKind,
@@ -521,7 +521,7 @@ impl GlassDragPill {
             } else {
                 let lead = SpringSpec::folme(0.70, 0.40);
                 let trail = SpringSpec::folme(0.75, 0.50);
-                let moving_right = moving_right_hint.unwrap_or_else(|| target_l > a.left.value);
+                let moving_right = moving_right_hint.unwrap_or(target_l > a.left.value);
                 if moving_right {
                     a.right.set_target(target_r, lead);
                     a.left.set_target(target_l, trail);

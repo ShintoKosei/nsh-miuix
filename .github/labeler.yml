@@ -1,0 +1,40 @@
+"area:components":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/components/**"
+
+"area:foundation":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/foundation/**"
+
+"area:theme":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "src/theme/**"
+          - "themes/**"
+
+"area:gallery":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "gallery/**"
+
+"area:docs":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "docs/**"
+          - "*.md"
+
+"area:ci":
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+          - ".cargo/**"
+
+"dependencies":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "Cargo.toml"
+          - "Cargo.lock"
+          - "docs/package.json"
+          - "docs/bun.lock"
