@@ -2,6 +2,32 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.1.4] - 2026-12-11
+
+[English](#en-v014) · [简体中文](#zh-v014)
+
+---
+
+<a id="en-v014"></a>
+
+### 🌍 English
+
+- Unified 5-layer `mask_linear` 2D progressive blur across Android, Web, and Desktop with `safe_area` status-bar compensation and `10dp` overhang, eliminating horizontal blur banding.
+- Fixed `BgEffectSurface` radial gradient cutoff to eliminate hard circular disc edges on iOS/iPadOS.
+- Upgraded iOS/iPadOS glass components to full-strength `30pt` `Thin`/`Regular` native materials with theme-aware backdrop luminance hints and live `ForegroundBlur` overlay support.
+- Split Gallery E2E tests for 4-core parallel execution and optimized CI/Release caching, cutting warm PR gate times to ~3 minutes.
+
+---
+
+<a id="zh-v014"></a>
+
+### 🇨🇳 简体中文
+
+- Android / Web / 桌面端统一采用 5 层 `mask_linear` 2D 渐进模糊并适配状态栏安全区与 `10dp` 底部延伸，消除顶栏横向模糊拉丝。
+- 修复 `BgEffectSurface` 径向渐变截止半径，解决 iOS / iPadOS 动态极光背景出现硬边圆盘的问题。
+- 升级 iOS / iPadOS 全系毛玻璃组件为满强度 `30pt` 原生 `Thin` / `Regular` 材质并补齐明暗引导色与 `ForegroundBlur` 实时模糊。
+- 拆分 Gallery E2E 测试支持 4 核并行并优化 CI / Release 缓存与工具链短路，热缓存 PR 门禁耗时缩短至约 3 分钟。
+
 ## [v0.1.3] - 2026-12-11
 
 [English](#en-v013) · [简体中文](#zh-v013)

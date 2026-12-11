@@ -155,7 +155,7 @@ describe("nsh-miuix official OS4 gallery", () => {
     // 9. Settings -> About subpage -> Background Effect sheet + Third Party Licenses subpage
     await app.press("text:About");
     await app.waitFor("text:Miuix for NSH");
-    await app.waitFor("text:v0.1.3");
+    await app.waitFor("text:v0.1.4");
     await app.waitFor("text:Documentation");
     await app.press("label:Background Effect");
     await app.waitFor("text:Effect Variant");
