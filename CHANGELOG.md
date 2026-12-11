@@ -2,6 +2,32 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.1.5] - 2026-12-11
+
+[English](#en-v015) · [简体中文](#zh-v015)
+
+---
+
+<a id="en-v015"></a>
+
+### 🌍 English
+
+- Added native downward swipe-to-dismiss with nested scroll handoff and IME keyboard lift to `BottomSheet`, plus dynamic IME avoidance for `Dialog` and `GlassPopup` and drag-to-dismiss keyboard on `ScrollArea`.
+- Fixed scroll-takeover sticky press states via `TouchPhase::Cancel`, expanded small touch targets to `44pt` with non-overlapping asymmetric `hit_slop`, added race-free mobile long-press support to `Tooltip`, and unified interaction haptics across controls.
+- Eliminated Android 120fps frame drops via `NavStack` covered-base `.hidden()` dormancy, transition blur pausing, 3-band Android `mask_linear` with resting large-title blur sleep, zero-reflow GPU `translateX` `ProgressIndicator`, single-canvas `ColorPalette`, and solid translucent `FpsMonitorOverlay`.
+- Highlighted the built-in `skills/nsh-miuix` Agent Skill in `README.md` / `README.zh-CN.md` and added deterministic mobile & Android performance regression tests (`tests/suite/mobile_audit.rs`).
+
+---
+
+<a id="zh-v015"></a>
+
+### 🇨🇳 简体中文
+
+- 为 `BottomSheet` 新增原生下拉跟手关闭、嵌套滚动无缝移交与软键盘（IME）避让，为 `Dialog` / `GlassPopup` 接入动态 IME 避让，并为 `ScrollArea` 补齐滑动收起键盘。
+- 接入 `TouchPhase::Cancel` 消除滚动按压粘连，为全部小控件补齐非重叠非对称 `44pt` `hit_slop` 触控热区，为 `Tooltip` 补充防竞态移动端长按呼出，并统一全组件交互触觉反馈。
+- 根治 Android 120fps 掉帧瓶颈：落地 `NavStack` 覆盖底页 `.hidden()` 休眠与转场模糊暂停、Android 3 层 `mask_linear` 与大标题顶部模糊休眠、零布局重排 GPU 位移 `ProgressIndicator`、单 `canvas` `ColorPalette` 及无根层模糊 `FpsMonitorOverlay`。
+- 在中英 `README` 中强化内置 `skills/nsh-miuix` Agent Skill 自然学习支持，并新增确定性移动端交互与性能回归测试套件（`tests/suite/mobile_audit.rs`）。
+
 ## [v0.1.4] - 2026-12-11
 
 [English](#en-v014) · [简体中文](#zh-v014)

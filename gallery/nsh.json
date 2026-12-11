@@ -1,7 +1,7 @@
 {
   "name": "NSH Miuix Gallery",
   "id": "dev.nshmiuix.gallery",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "icon": "./assets/icon.png",
   "theme": "../themes/default.json",
   "dependencies": {

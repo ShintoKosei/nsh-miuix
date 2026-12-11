@@ -3,7 +3,7 @@
   "packages": [
     {
       "name": "nsh-miuix",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "path": "..",
       "module": "nsh-miuix"
     }
