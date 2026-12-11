@@ -79,6 +79,7 @@ pub fn CheckboxPreference(
             .on_press_up(move |_: &PressEvent| press_ctrl.up())
             .on_press(move |_: &PressEvent| {
                 if !disabled.get_untracked() {
+                    crate::foundation::haptics::haptic_toggle();
                     cx.emit(CheckboxPreferenceEvent::Change(!checked.get_untracked()));
                 }
             })

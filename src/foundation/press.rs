@@ -63,6 +63,7 @@ pub struct PressController {
     size: Stored<(f32, f32)>,
     press_gen: Stored<u64>,
     down_at: Stored<Option<Instant>>,
+    held: Stored<bool>,
 }
 
 impl PressController {
@@ -84,6 +85,7 @@ impl PressController {
             size: stored((160.0, 48.0)),
             press_gen: stored(0),
             down_at: stored(None),
+            held: stored(false),
         }
     }
 
@@ -105,6 +107,7 @@ impl PressController {
             size: stored((160.0, 48.0)),
             press_gen: stored(0),
             down_at: stored(None),
+            held: stored(false),
         }
     }
 
@@ -124,7 +127,14 @@ impl PressController {
             size: stored((160.0, 120.0)),
             press_gen: stored(0),
             down_at: stored(None),
+            held: stored(false),
         }
+    }
+
+    /// Marks whether this controller is externally latched (`hold_down` / open popup)
+    /// so touch cancellation during scroll does not clear a deliberately latched highlight.
+    pub fn set_held(self, held: bool) {
+        let _ = self.held.try_with(|v| *v = held);
     }
 
     /// Updates cached layout dimensions for `PressFeedback.kt` size attenuation.
@@ -423,8 +433,38 @@ impl PressController {
         }
     }
 
+    /// Immediately releases press highlight and transform on `TouchPhase::Cancel`
+    /// (e.g. when a parent scroll view steals the touch), bypassing the click hold window.
+    pub fn cancel(self) {
+        if self.held.try_with(|v| *v).unwrap_or(false) {
+            return;
+        }
+        let Some(_) = self.press_gen.try_with(|v| {
+            *v = v.wrapping_add(1);
+        }) else {
+            return;
+        };
+        let _ = self.down_at.try_with(|v| *v = None);
+        if reduce_motion() {
+            self.scale.set(1.0);
+            self.rot_x.set(0.0);
+            self.rot_y.set(0.0);
+            self.indication.set(0.0);
+            return;
+        }
+        let _ = self.indication.spring(0.0, MotionTokens::indication_up());
+        if self.is_tilt {
+            let s = MotionTokens::press_tilt();
+            let _ = self.rot_x.spring(0.0, s);
+            let _ = self.rot_y.spring(0.0, s);
+            let _ = self.scale.spring(1.0, s);
+        } else if self.has_scale {
+            let _ = self.scale.spring(1.0, MotionTokens::press_sink());
+        }
+    }
+
     /// Binds this controller's native GPU scale (and `RotateX`/`RotateY` when in `Tilt` mode)
-    /// onto an element. No-op passthrough for overlay-only [`PressController::indication()`].
+    /// onto any element.
     pub fn bind<E: Element>(self, el: E) -> E {
         if self.is_tilt {
             el.style_when(move || self.quadrant.get() == 0, |s| s.origin_top_left())
@@ -442,5 +482,32 @@ impl PressController {
         } else {
             el
         }
+    }
+
+    /// Binds GPU transforms plus `TouchPhase::Cancel` anti-sticky release onto a primitive
+    /// [`Interactive`] element (`view()`).
+    pub fn bind_interactive<E: Element + Interactive>(self, el: E) -> E {
+        let el = el.on_touch(move |ev: &nsh_core::TouchEvent| {
+            if ev.phase == nsh_core::TouchPhase::Cancel {
+                self.cancel();
+            }
+        });
+        self.bind(el)
+    }
+
+    /// Binds GPU transforms plus `TouchPhase::Cancel` anti-sticky release onto a
+    /// [`ComponentBuilder`] element (`base_button()`, `base_radio()`, `base_tab()`).
+    pub fn bind_component<E: Element + ComponentBuilder>(self, el: E) -> E {
+        let el = el.__listen(
+            nsh_core::EventKind::Touch,
+            nsh_core::element::Listener::from(move |payload: &nsh_core::EventPayload| {
+                if let nsh_core::EventPayload::Touch(ev) = payload
+                    && ev.phase == nsh_core::TouchPhase::Cancel
+                {
+                    self.cancel();
+                }
+            }),
+        );
+        self.bind(el)
     }
 }

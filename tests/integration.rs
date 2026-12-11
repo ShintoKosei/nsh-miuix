@@ -62,6 +62,7 @@ pub(crate) fn start_exclusive_headless(config: nsh_engine::EngineConfig) -> Test
 
 mod suite {
     mod controls;
+    mod mobile_audit;
     mod motion;
     mod official_os4;
     mod overlays;

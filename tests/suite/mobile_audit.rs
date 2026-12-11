@@ -1,0 +1,744 @@
+//! Deterministic headless mobile interaction audit suite (`Clock::manual()`):
+//! 1. Mid-flight spring reversal continuity & 60/90/120Hz + 50ms dropped-frame step invariance.
+//! 2. `TouchPhase::Cancel` & scroll-takeover anti-sticky press cleanup with zero false clicks.
+//! 3. Dynamic `safe_area`, `keyboard_height` IME lift, portrait/landscape rotation,
+//!    `BottomSheet` upward-drag clamping + swipe-close re-open zero-offset & interrupt re-open,
+//!    and mobile `PlainTooltip` long-press race-free `1500ms` auto-dismiss.
+//! 4. Idle zero-frame wakeup (`FrameDriver::is_running() == false`) & deterministic interaction
+//!    haptic counting (user interaction increments; programmatic prop changes do not).
+
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    time::{Duration, SystemTime},
+};
+
+use nsh_core::{
+    MountItem, Size as Viewport,
+    animation::{AnimationOp, Driver},
+    geometry::Edges,
+    platform::Os,
+    prelude::*,
+    time::Clock,
+};
+use nsh_engine::{ColorScheme, EngineConfig, Environment};
+use nsh_miuix::{
+    BottomSheetEvent, CardPressFeedback, IconName, arrow_preference, bottom_sheet, button, card,
+    dialog,
+    foundation::motion::{FrameDriver, SpringChannel, SpringSpec},
+    icon_button, interaction_haptic_count, number_picker, reset_interaction_haptic_count, switch,
+    switch_preference, theme_scope, tooltip, top_app_bar,
+};
+use nsh_testing::{DragOptions, TouchAction, TouchPointer};
+
+fn manual_config<C: Component<Props = ()>>(w: f32, h: f32, os: Os) -> EngineConfig {
+    let mut config = EngineConfig {
+        viewport: Viewport::new(px(w), px(h)),
+        environment: Environment {
+            os,
+            color_scheme: ColorScheme::Light,
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<C>())
+    };
+    config.clock = Clock::manual(SystemTime::UNIX_EPOCH);
+    config
+}
+
+// ── 1. Mid-Flight Spring Reversal Continuity & Frame-Rate Step Invariance ──
+
+#[component]
+fn SwitchReversalHarness() -> impl IntoElement {
+    let checked = signal(false);
+    theme_scope().child(
+        view()
+            .p(px(16.0))
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                switch()
+                    .test_id("audit-reversal-switch")
+                    .checked(move || checked.get())
+                    .on_change(move |v: &bool| checked.set(*v)),
+            )
+            .child(
+                button()
+                    .on_press(move || checked.update(|v| *v = !*v))
+                    .child(text("Flip Reversal Switch")),
+            )
+            .child(text(move || format!("sw={}", checked.get()))),
+    )
+}
+
+#[test]
+fn spring_mid_flight_reversal_continuity_and_framerate_invariance() {
+    let spec = SpringSpec::folme(0.85, 0.35);
+
+    // A. Velocity-continuous mid-flight reversal + convergence across 60/90/120Hz and 50ms stalls.
+    let step_dts: [(&str, f32); 4] = [
+        ("60Hz", 1.0 / 60.0),
+        ("90Hz", 1.0 / 90.0),
+        ("120Hz", 1.0 / 120.0),
+        ("50ms-drop", 0.050),
+    ];
+
+    for (label, dt) in step_dts {
+        let mut ch = SpringChannel::settled(0.0).with_threshold(0.0005);
+        ch.set_target(1.0, spec);
+
+        // Advance until squarely mid-flight (`0.2..0.8`).
+        let mut mid = None;
+        for _ in 0..200 {
+            ch.step(1.0 / 120.0);
+            if ch.value > 0.25 && ch.value < 0.75 {
+                mid = Some((ch.value, ch.velocity));
+                break;
+            }
+        }
+        let (x1, v1) = mid.unwrap_or_else(|| panic!("{label}: spring never entered 0.25..0.75"));
+        assert!(
+            v1 > 0.0,
+            "{label}: expected positive velocity mid-flight, got {v1}"
+        );
+
+        // Immediately reverse target back to 0.0 mid-flight.
+        ch.set_target(0.0, spec);
+        ch.step(0.008);
+        let x2 = ch.value;
+        assert!(
+            (x2 - x1).abs() < 0.12,
+            "{label}: discontinuous position jump on +8ms reversal: x1={x1}, x2={x2}, v1={v1}"
+        );
+
+        // Step with this frame rate's `dt` until convergence (max 3.0s simulated time).
+        let max_steps = (3.0 / dt).ceil() as usize;
+        let mut settled = false;
+        for _ in 0..max_steps {
+            let active = ch.step(dt);
+            assert!(
+                ch.value.is_finite() && ch.velocity.is_finite() && ch.value.abs() <= 1.25,
+                "{label}: spring diverged/overshot wildly: val={} vel={}",
+                ch.value,
+                ch.velocity
+            );
+            if !active {
+                settled = true;
+                break;
+            }
+        }
+        assert!(
+            settled && ch.value.abs() < 0.01,
+            "{label}: spring failed to settle cleanly at 0.0 (val={}, settled={settled})",
+            ch.value
+        );
+    }
+
+    // B. Mounted component mid-flight switch reversal emits real native springs & settles cleanly.
+    let mut app = crate::start_headless(manual_config::<SwitchReversalHarness>(
+        393.0,
+        400.0,
+        Os::Ios,
+    ));
+    let spring_targets: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
+    let log_cb = Arc::clone(&spring_targets);
+    app.observe(move |_step, batch| {
+        for item in &batch.items {
+            if let MountItem::Animation(AnimationOp::Start {
+                driver: Driver::Spring { to, .. },
+                ..
+            }) = item
+            {
+                log_cb.lock().unwrap().push(*to);
+            }
+        }
+    });
+    app.first_render().unwrap();
+
+    app.press("text:Flip Reversal Switch").unwrap();
+    assert!(app.shows("sw=true"));
+    app.wait(Duration::from_millis(48)).unwrap();
+    app.press("text:Flip Reversal Switch").unwrap();
+    assert!(app.shows("sw=false"));
+    app.wait(Duration::from_millis(8)).unwrap();
+    app.wait(Duration::from_millis(900)).unwrap();
+
+    let targets = spring_targets.lock().unwrap();
+    assert!(
+        targets.len() >= 2,
+        "expected forward + reversed native spring animations, recorded {targets:?}"
+    );
+}
+
+// ── 2. TouchPhase::Cancel Anti-Sticky Press & Zero False Clicks ──
+
+#[component]
+fn TouchCancelHarness() -> impl IntoElement {
+    let sw_hits = signal(0_u32);
+    let arr_hits = signal(0_u32);
+    let card_hits = signal(0_u32);
+    let sw_checked = signal(false);
+
+    theme_scope().child(
+        view()
+            .w_full()
+            .p(px(16.0))
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                switch_preference()
+                    .test_id("audit-cancel-switch-pref")
+                    .title("Cancel Switch Pref")
+                    .checked(move || sw_checked.get())
+                    .on_change(move |v: &bool| {
+                        sw_checked.set(*v);
+                        sw_hits.update(|n| *n += 1);
+                    }),
+            )
+            .child(
+                arrow_preference()
+                    .test_id("audit-cancel-arrow-pref")
+                    .title("Cancel Arrow Pref")
+                    .on_press(move || arr_hits.update(|n| *n += 1)),
+            )
+            .child(
+                card()
+                    .test_id("audit-cancel-card")
+                    .padded(true)
+                    .press_feedback(CardPressFeedback::Sink)
+                    .on_press(move || card_hits.update(|n| *n += 1))
+                    .child(text("Cancel Sink Card")),
+            )
+            .child(text(move || {
+                format!(
+                    "hits={}/{}/{}",
+                    sw_hits.get(),
+                    arr_hits.get(),
+                    card_hits.get()
+                )
+            })),
+    )
+}
+
+#[test]
+fn touch_cancel_clears_press_and_emits_zero_false_clicks() {
+    let mut app = crate::start_headless(manual_config::<TouchCancelHarness>(393.0, 700.0, Os::Ios));
+    app.first_render().unwrap();
+    assert!(app.shows("hits=0/0/0"));
+
+    // 1. Direct TouchPhase::Start -> Pause -> TouchPhase::Cancel on all three controls.
+    for selector in [
+        "id:audit-cancel-switch-pref",
+        "id:audit-cancel-arrow-pref",
+        "id:audit-cancel-card",
+    ] {
+        app.touch(&[TouchPointer::new(
+            1,
+            vec![
+                TouchAction::Down {
+                    target: selector.into(),
+                    position: None,
+                },
+                TouchAction::Pause {
+                    duration: Some(Duration::from_millis(32)),
+                },
+                TouchAction::Cancel,
+            ],
+        )])
+        .unwrap();
+        // 2. Scroll-takeover drag moving off target must also cancel without firing click.
+        app.drag(selector, point(px(0.0), px(96.0)), DragOptions::default())
+            .unwrap();
+    }
+    app.wait(Duration::from_millis(400)).unwrap();
+    assert!(
+        app.shows("hits=0/0/0"),
+        "TouchPhase::Cancel and scroll-takeover drags must emit strictly 0 clicks/toggles"
+    );
+
+    // 3. Subsequent genuine taps still work cleanly (controls are never stuck).
+    app.press("id:audit-cancel-switch-pref").unwrap();
+    app.press("id:audit-cancel-arrow-pref").unwrap();
+    app.press("id:audit-cancel-card").unwrap();
+    assert!(
+        app.shows("hits=1/1/1"),
+        "genuine taps after TouchPhase::Cancel must still succeed"
+    );
+}
+
+// ── 3. Dynamic safe_area + IME Lift + Viewport Rotation + BottomSheet Reopen + PlainTooltip ──
+
+#[component]
+fn MobileEnvAndSheetHarness() -> impl IntoElement {
+    let dlg_open = signal(false);
+    let sheet_open = signal(false);
+    let sheet_closes = signal(0_u32);
+
+    theme_scope().child(
+        view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .child(top_app_bar().title("Mobile Audit").large(false))
+            .child(
+                view()
+                    .p(px(16.0))
+                    .flex_col()
+                    .gap(px(12.0))
+                    .child(
+                        button()
+                            .on_press(move || dlg_open.set(true))
+                            .child(text("Open Audit Dialog")),
+                    )
+                    .child(
+                        button()
+                            .on_press(move || sheet_open.set(true))
+                            .child(text("Open Audit Sheet")),
+                    )
+                    .child(
+                        tooltip()
+                            .trigger(
+                                icon_button()
+                                    .icon(IconName::Edit)
+                                    .accessibility_label("Mobile Tip Trigger"),
+                            )
+                            .child(text("Mobile Tip Text")),
+                    )
+                    .child(text(move || format!("sheet_closes={}", sheet_closes.get()))),
+            )
+            .child(
+                dialog()
+                    .open(dlg_open)
+                    .title("Audit Dialog")
+                    .on_open_change(move |open: &bool| dlg_open.set(*open))
+                    .child(
+                        view()
+                            .flex_col()
+                            .gap(px(8.0))
+                            .child(text("Dialog IME Body"))
+                            .child(
+                                button()
+                                    .on_press(move || dlg_open.set(false))
+                                    .child(text("Dismiss Audit Dialog")),
+                            ),
+                    ),
+            )
+            .child(
+                bottom_sheet()
+                    .open(move || Some(sheet_open.get()))
+                    .title("Audit Sheet")
+                    .show_handle(true)
+                    .on_open_change(move |ev: &BottomSheetEvent| {
+                        if let BottomSheetEvent::OpenChange(open, _) = ev {
+                            sheet_open.set(*open);
+                            if !*open {
+                                sheet_closes.update(|n| *n += 1);
+                            }
+                        }
+                    })
+                    .child(
+                        view()
+                            .h(px(220.0))
+                            .flex_col()
+                            .gap(px(12.0))
+                            .items_center()
+                            .justify_center()
+                            .child(text("Sheet Body Content"))
+                            .child(
+                                button()
+                                    .on_press(move || {
+                                        sheet_open.set(false);
+                                        drop(set_timeout(Duration::from_millis(80), move || {
+                                            sheet_open.set(true);
+                                        }));
+                                    })
+                                    .child(text("Interrupt Reopen Sheet")),
+                            ),
+                    ),
+            ),
+    )
+}
+
+#[test]
+fn dynamic_safe_area_ime_rotation_bottom_sheet_reopen_and_mobile_tooltip() {
+    let mut app = crate::start_headless(manual_config::<MobileEnvAndSheetHarness>(
+        393.0,
+        852.0,
+        Os::Ios,
+    ));
+    app.first_render().unwrap();
+
+    // A. Dynamic safe_area injection & portrait <-> landscape rotation.
+    let title_y0 = app
+        .screen()
+        .layout("id:top-app-bar-title")
+        .unwrap()
+        .expect("top-app-bar-title must lay out")
+        .bounds
+        .origin
+        .y
+        .0;
+
+    app.set_environment("ios notch and home indicator", |env| {
+        env.safe_area = Edges {
+            top: px(54.0),
+            right: px(0.0),
+            bottom: px(34.0),
+            left: px(0.0),
+        };
+    })
+    .unwrap();
+    app.wait(Duration::from_millis(64)).unwrap();
+
+    let title_box_sa = app
+        .screen()
+        .layout("id:top-app-bar-title")
+        .unwrap()
+        .expect("top-app-bar-title after safe_area")
+        .bounds;
+    assert!(
+        title_box_sa.origin.y.0 >= title_y0 + 50.0,
+        "TopAppBar title must shift down for 54pt top safe area: before={title_y0}, after={}",
+        title_box_sa.origin.y.0
+    );
+    assert!(
+        title_box_sa.origin.x.0 + title_box_sa.size.width.0 <= 393.5,
+        "TopAppBar title must not overflow 393pt portrait width"
+    );
+
+    // Rotate to landscape (852x393) and back to portrait (393x852).
+    app.set_viewport(Viewport::new(px(852.0), px(393.0)))
+        .unwrap();
+    app.wait(Duration::from_millis(48)).unwrap();
+    let title_box_land = app
+        .screen()
+        .layout("id:top-app-bar-title")
+        .unwrap()
+        .expect("top-app-bar-title in landscape")
+        .bounds;
+    assert!(
+        title_box_land.origin.x.0 >= 0.0
+            && title_box_land.origin.x.0 + title_box_land.size.width.0 <= 852.5,
+        "TopAppBar must stay within 852pt landscape bounds"
+    );
+    app.set_viewport(Viewport::new(px(393.0), px(852.0)))
+        .unwrap();
+    app.wait(Duration::from_millis(48)).unwrap();
+
+    // B. Dialog IME lift: opening keyboard (300pt) shifts Dialog upward and keeps it inside viewport.
+    app.press("text:Open Audit Dialog").unwrap();
+    app.wait_for("id:dialog-panel").unwrap();
+    app.wait(Duration::from_millis(500)).unwrap();
+    let dlg_no_kb = app
+        .screen()
+        .layout("id:dialog-panel")
+        .unwrap()
+        .expect("dialog-panel without keyboard")
+        .bounds;
+    let dlg_bottom_no_kb = dlg_no_kb.origin.y.0 + dlg_no_kb.size.height.0;
+
+    app.set_environment("open ime 300pt", |env| {
+        env.keyboard_height = px(300.0);
+    })
+    .unwrap();
+    app.wait(Duration::from_millis(120)).unwrap();
+    let dlg_kb = app
+        .screen()
+        .layout("id:dialog-panel")
+        .unwrap()
+        .expect("dialog-panel with keyboard")
+        .bounds;
+    let dlg_bottom_kb = dlg_kb.origin.y.0 + dlg_kb.size.height.0;
+    assert!(
+        dlg_bottom_kb < dlg_bottom_no_kb - 150.0,
+        "Dialog must lift upward above 300pt IME: no_kb_bottom={dlg_bottom_no_kb}, kb_bottom={dlg_bottom_kb}"
+    );
+    assert!(
+        dlg_kb.origin.y.0 >= 0.0 && dlg_bottom_kb <= 852.0 - 300.0 + 1.0,
+        "Dialog must stay inside visible non-IME viewport: top={}, bottom={dlg_bottom_kb}",
+        dlg_kb.origin.y.0
+    );
+
+    app.set_environment("close ime", |env| {
+        env.keyboard_height = px(0.0);
+    })
+    .unwrap();
+    app.press("text:Dismiss Audit Dialog").unwrap();
+    app.wait_for_gone("id:dialog-panel", Duration::from_secs(2))
+        .unwrap();
+
+    // C. BottomSheet IME lift, upward drag clamp, swipe-close & re-open zero residual offset.
+    app.press("text:Open Audit Sheet").unwrap();
+    app.wait_for("id:bottom-sheet-panel").unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    let sheet_open_1 = app
+        .screen()
+        .layout("id:bottom-sheet-panel")
+        .unwrap()
+        .expect("bottom-sheet-panel 1st open")
+        .bounds;
+    let sheet_y_1 = sheet_open_1.origin.y.0;
+    let sheet_bottom_1 = sheet_open_1.origin.y.0 + sheet_open_1.size.height.0;
+
+    // IME lift on BottomSheet
+    app.set_environment("open ime over sheet", |env| {
+        env.keyboard_height = px(300.0);
+    })
+    .unwrap();
+    app.wait(Duration::from_millis(120)).unwrap();
+    let sheet_kb = app
+        .screen()
+        .layout("id:bottom-sheet-panel")
+        .unwrap()
+        .expect("bottom-sheet-panel under IME")
+        .bounds;
+    let sheet_bottom_kb = sheet_kb.origin.y.0 + sheet_kb.size.height.0;
+    assert!(
+        sheet_bottom_kb < sheet_bottom_1 - 150.0
+            && sheet_kb.origin.y.0 >= 0.0
+            && sheet_bottom_kb <= 852.0 - 300.0 + 1.0,
+        "BottomSheet must lift cleanly above 300pt IME: top={}, bottom={sheet_bottom_kb}",
+        sheet_kb.origin.y.0
+    );
+    app.set_environment("close ime over sheet", |env| {
+        env.keyboard_height = px(0.0);
+    })
+    .unwrap();
+    app.wait(Duration::from_millis(120)).unwrap();
+
+    // Upward drag must clamp at 0.0 (never lifting bottom edge into empty gap).
+    app.drag_and_hold(
+        "id:bottom-sheet-panel",
+        point(px(0.0), px(-90.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    let sheet_up_held = app
+        .screen()
+        .layout("id:bottom-sheet-panel")
+        .unwrap()
+        .expect("bottom-sheet-panel during upward drag")
+        .bounds;
+    assert!(
+        sheet_up_held.origin.y.0 >= sheet_y_1 - 1.0,
+        "Upward drag must clamp drag_y >= 0.0 so bottom edge never detaches: rest_y={sheet_y_1}, held_y={}",
+        sheet_up_held.origin.y.0
+    );
+    app.drop_held().unwrap();
+    app.wait(Duration::from_millis(450)).unwrap();
+
+    // Downward swipe past threshold dismisses sheet cleanly.
+    app.drag(
+        "id:bottom-sheet-panel",
+        point(px(0.0), px(220.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.wait_for_gone("id:bottom-sheet-panel", Duration::from_secs(2))
+        .unwrap();
+    assert!(app.shows("sheet_closes=1"));
+
+    // 2nd open after swipe-close MUST settle at identical `y` (zero residual drag_y offset!).
+    app.press("text:Open Audit Sheet").unwrap();
+    app.wait_for("id:bottom-sheet-panel").unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    let sheet_y_2 = app
+        .screen()
+        .layout("id:bottom-sheet-panel")
+        .unwrap()
+        .expect("bottom-sheet-panel 2nd open")
+        .bounds
+        .origin
+        .y
+        .0;
+    assert!(
+        (sheet_y_2 - sheet_y_1).abs() < 1.0,
+        "BottomSheet 2nd open after swipe-close must have zero residual offset: y1={sheet_y_1}, y2={sheet_y_2}"
+    );
+
+    // Mid-close interrupt re-open (close at t=0, reopen mid-exit at t=80ms) must spring cleanly
+    // back to rest `y` without getting stuck or retaining a vertical offset.
+    app.press("text:Interrupt Reopen Sheet").unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    let sheet_y_3 = app
+        .screen()
+        .layout("id:bottom-sheet-panel")
+        .unwrap()
+        .expect("bottom-sheet-panel interrupt reopen")
+        .bounds
+        .origin
+        .y
+        .0;
+    assert!(
+        (sheet_y_3 - sheet_y_1).abs() < 1.0,
+        "BottomSheet interrupt re-open must settle at rest y: y1={sheet_y_1}, y3={sheet_y_3}"
+    );
+    app.press("label:Close").unwrap();
+    app.wait_for_gone("id:bottom-sheet-panel", Duration::from_secs(2))
+        .unwrap();
+
+    // D. Mobile PlainTooltip long-press + race-free monotonic 1500ms auto-dismiss.
+    assert!(!app.shows("Mobile Tip Text"));
+    app.long_press("label:Mobile Tip Trigger").unwrap();
+    app.wait_for("text:Mobile Tip Text").unwrap();
+
+    // At +1000ms still visible; trigger a 2nd long-press to reset monotonic gen_id timer.
+    app.wait(Duration::from_millis(1000)).unwrap();
+    assert!(app.shows("Mobile Tip Text"));
+    app.long_press("label:Mobile Tip Trigger").unwrap();
+
+    // At +700ms after 2nd long-press (1700ms after 1st), stale 1st timer MUST NOT close it!
+    app.wait(Duration::from_millis(700)).unwrap();
+    assert!(
+        app.shows("Mobile Tip Text"),
+        "Stale 1500ms timer from 1st long-press must not prematurely close refreshed PlainTooltip"
+    );
+
+    // At +1000ms more (1700ms after 2nd long-press), it must auto-dismiss cleanly.
+    app.wait(Duration::from_millis(1000)).unwrap();
+    assert!(
+        !app.shows("Mobile Tip Text"),
+        "Mobile PlainTooltip must auto-dismiss after 1500ms from latest long-press"
+    );
+}
+
+// ── 4. Idle Zero-Frame Wakeup & Deterministic Haptic Counter ──
+
+static DRIVER_STARTED_RUNNING: AtomicBool = AtomicBool::new(false);
+static DRIVER_RUNNING_NOW: AtomicBool = AtomicBool::new(false);
+static DRIVER_TICK_COUNT: AtomicU32 = AtomicU32::new(0);
+
+#[component]
+fn IdleAndHapticsHarness() -> impl IntoElement {
+    let driver = FrameDriver::new();
+    let ch = stored(SpringChannel::settled(0.0).with_threshold(0.001));
+    let anim_val = signal(0.0_f32);
+    let sw_val = signal(false);
+    let np_val = signal(5_i32);
+
+    theme_scope().child(
+        view()
+            .p(px(16.0))
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                button()
+                    .on_press(move || {
+                        let _ = ch.try_with(|c| c.set_target(1.0, SpringSpec::folme(0.85, 0.25)));
+                        driver.start(move |dt| {
+                            DRIVER_TICK_COUNT.fetch_add(1, Ordering::SeqCst);
+                            let Some((v, active)) = ch.try_with(|c| {
+                                let moving = c.step(dt);
+                                (c.value, moving)
+                            }) else {
+                                return false;
+                            };
+                            let _ = anim_val.try_set(v);
+                            active
+                        });
+                        if driver.is_running() {
+                            DRIVER_STARTED_RUNNING.store(true, Ordering::SeqCst);
+                        }
+                    })
+                    .child(text("Start Driver")),
+            )
+            .child(
+                button()
+                    .on_press(move || {
+                        DRIVER_RUNNING_NOW.store(driver.is_running(), Ordering::SeqCst);
+                    })
+                    .child(text("Poll Driver")),
+            )
+            .child(
+                switch()
+                    .test_id("audit-haptic-switch")
+                    .checked(move || sw_val.get())
+                    .on_change(move |v: &bool| sw_val.set(*v)),
+            )
+            .child(
+                button()
+                    .on_press(move || sw_val.update(|v| *v = !*v))
+                    .child(text("Programmatic Switch Flip")),
+            )
+            .child(
+                number_picker()
+                    .value(move || Some(np_val.get()))
+                    .min(0)
+                    .max(10)
+                    .on_change(move |v: &i32| np_val.set(*v)),
+            )
+            .child(
+                button()
+                    .on_press(move || np_val.update(|v| *v = (*v + 1).min(10)))
+                    .child(text("Programmatic Picker Bump")),
+            )
+            .child(text(move || {
+                format!(
+                    "anim={:.2} sw={} np={}",
+                    anim_val.get(),
+                    sw_val.get(),
+                    np_val.get()
+                )
+            })),
+    )
+}
+
+#[test]
+fn idle_zero_frame_wakeup_and_deterministic_haptics() {
+    let mut app = crate::start_exclusive_headless(manual_config::<IdleAndHapticsHarness>(
+        393.0,
+        700.0,
+        Os::Ios,
+    ));
+    app.first_render().unwrap();
+
+    // A. FrameDriver runs while active, then shuts down completely once settled (zero idle wakeups).
+    DRIVER_STARTED_RUNNING.store(false, Ordering::SeqCst);
+    DRIVER_RUNNING_NOW.store(true, Ordering::SeqCst);
+    DRIVER_TICK_COUNT.store(0, Ordering::SeqCst);
+    app.press("text:Start Driver").unwrap();
+    assert!(
+        DRIVER_STARTED_RUNNING.load(Ordering::SeqCst)
+            && DRIVER_TICK_COUNT.load(Ordering::SeqCst) > 0,
+        "FrameDriver must start running and tick frames when triggered"
+    );
+    app.wait(Duration::from_millis(1200)).unwrap();
+    app.press("text:Poll Driver").unwrap();
+    assert!(
+        !DRIVER_RUNNING_NOW.load(Ordering::SeqCst),
+        "FrameDriver::is_running() must return false after spring converges"
+    );
+    let settled_ticks = DRIVER_TICK_COUNT.load(Ordering::SeqCst);
+    app.wait(Duration::from_millis(500)).unwrap();
+    assert_eq!(
+        DRIVER_TICK_COUNT.load(Ordering::SeqCst),
+        settled_ticks,
+        "settled FrameDriver must schedule zero additional idle frames"
+    );
+
+    // B. Deterministic haptic counting: programmatic controlled prop changes emit ZERO haptics;
+    //    genuine user presses on Switch and NumberPicker increment interaction_haptic_count().
+    reset_interaction_haptic_count();
+    app.press("text:Programmatic Switch Flip").unwrap();
+    app.press("text:Programmatic Picker Bump").unwrap();
+    assert_eq!(
+        interaction_haptic_count(),
+        0,
+        "programmatic controlled prop mutations must NOT emit interaction haptics"
+    );
+
+    app.press("id:audit-haptic-switch").unwrap();
+    let after_switch = interaction_haptic_count();
+    assert_eq!(
+        after_switch, 1,
+        "user press on Switch must increment interaction_haptic_count by 1, got {after_switch}"
+    );
+
+    app.press("label:Increase").unwrap();
+    let after_picker = interaction_haptic_count();
+    assert_eq!(
+        after_picker, 2,
+        "user press on NumberPicker Increase must increment interaction_haptic_count by 1, got {after_picker}"
+    );
+}

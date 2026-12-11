@@ -15,6 +15,7 @@ use crate::{
         icon::{IconName, icon_view, provide_text_color},
         motion::MotionTokens,
         press::PressController,
+        size::hit_slop_edges,
         typography::{line_height, semibold},
     },
     theme::{
@@ -161,6 +162,7 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
         if disabled.get_untracked() || next == untracked(current) {
             return;
         }
+        crate::foundation::haptics::haptic_selection();
         if props.value.get_untracked().is_none() {
             internal.set(next);
         }
@@ -431,6 +433,8 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
                     .is_none()
             })
             .accessibility_label(Some(SharedString::from("Decrease")))
+            // Asymmetric 44x44 touch area: expands outward on top (15pt), keeps bottom <= 1pt (half of 2pt wheel gap).
+            .hit_slop(move || hit_slop_edges(t, px(15.0), px(4.0), px(1.0), px(4.0)))
             .on_layout(move |b: &Bounds<Points>| up_press.record_layout(b))
             .on_press_down(move |_: &_| up_press.down(!disabled.get_untracked()))
             .on_press_up(move |_: &_| up_press.up())
@@ -453,6 +457,8 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
                         .is_none()
             })
             .accessibility_label(Some(SharedString::from("Increase")))
+            // Asymmetric 44x44 touch area: keeps top <= 1pt (half of 2pt wheel gap), expands outward on bottom (15pt).
+            .hit_slop(move || hit_slop_edges(t, px(1.0), px(4.0), px(15.0), px(4.0)))
             .on_layout(move |b: &Bounds<Points>| down_press.record_layout(b))
             .on_press_down(move |_: &_| down_press.down(!disabled.get_untracked()))
             .on_press_up(move |_: &_| down_press.up())

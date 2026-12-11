@@ -73,6 +73,7 @@ pub fn ArrowPreference(
     let first_hold = stored(true);
     effect(move || {
         let held = hold_memo.get();
+        press_ctrl.set_held(held);
         if first_hold.get() {
             first_hold.replace(false);
             if held {
@@ -113,6 +114,15 @@ pub fn ArrowPreference(
             .on_mouse_leave(move |_: &MouseEvent| {
                 bottom_hovered.replace(false);
                 press_ctrl.hover_leave();
+            })
+            .on_touch(move |ev: &nsh_core::TouchEvent| {
+                if ev.phase == nsh_core::TouchPhase::Cancel {
+                    pressed.set(false);
+                    bottom_touched.replace(false);
+                    if !hold_down.get_untracked() {
+                        press_ctrl.cancel();
+                    }
+                }
             })
             .on_press_down(move |_: &PressEvent| {
                 if !disabled.get_untracked() && !bottom_hovered.get() && !bottom_touched.get() {

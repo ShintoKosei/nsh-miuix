@@ -195,6 +195,7 @@ pub fn Checkbox(props: CheckboxProps, cx: Scope<CheckboxEvent>) -> impl IntoElem
                     } else {
                         !checked.get_untracked()
                     };
+                    crate::foundation::haptics::haptic_toggle();
                     cx.emit(CheckboxEvent::Change(next));
                 }
             })

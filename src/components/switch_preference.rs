@@ -77,6 +77,12 @@ pub fn SwitchPreference(
                 press_ctrl.hover_enter(!disabled.get_untracked());
             })
             .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
+            .on_touch(move |ev: &nsh_core::TouchEvent| {
+                if ev.phase == nsh_core::TouchPhase::Cancel {
+                    press_ctrl.cancel();
+                    vis.on_up();
+                }
+            })
             .on_press_down(move |_: &PressEvent| {
                 let en = !disabled.get_untracked();
                 press_ctrl.down(en);
@@ -91,6 +97,7 @@ pub fn SwitchPreference(
                     return;
                 }
                 if !disabled.get_untracked() {
+                    crate::foundation::haptics::haptic_toggle();
                     cx.emit(SwitchPreferenceEvent::Change(!checked.get_untracked()));
                 }
             })

@@ -147,7 +147,7 @@ pub fn BasicComponent(
     let press_ctrl = PressController::indication();
 
     press_ctrl
-        .bind(
+        .bind_component(
             base_button()
                 .disabled(disabled)
                 .accessibility_label(props.accessibility_label)

@@ -21,7 +21,7 @@ use nsh_base::{
     button as base_button, popover as base_popover, tooltip as base_tooltip,
 };
 use nsh_core::{
-    element::{__hint_tooltip, ElNode},
+    element::{__hint_tooltip, ElNode, Spawned, is_desktop},
     prelude::*,
 };
 
@@ -99,6 +99,9 @@ pub struct TooltipProps {
     /// Disables showing the tooltip.
     #[prop(default)]
     pub disabled: Prop<bool>,
+    /// Optional trigger element wrapped by this tooltip (enables automatic mobile
+    /// touch long-press opening for `1500ms` with light haptic feedback).
+    pub trigger: Prop<Option<Slot>>,
     /// Tooltip text or content.
     pub children: Prop<Children>,
 }
@@ -115,6 +118,40 @@ pub enum TooltipEvent {
     Close,
 }
 
+/// Trigger-to-tooltip long-press pulse context used on touch devices (`!is_desktop()`)
+/// so `PlainTooltip` (`Tooltip`) opens for `1500ms` on long-press with light haptic feedback.
+#[derive(Clone, Copy)]
+pub(crate) struct TooltipLongPressContext(pub Signal<u64>);
+
+impl TooltipLongPressContext {
+    pub(crate) fn provide() -> Self {
+        let ctx = Self(signal(0_u64));
+        provide_context(ctx);
+        ctx
+    }
+
+    pub(crate) fn fire_mobile(self) {
+        if !is_desktop() {
+            self.0.update(|v| *v = v.wrapping_add(1));
+        }
+    }
+
+    pub(crate) fn bind_component_long_press<E: ComponentBuilder>(
+        self,
+        el: E,
+        is_disabled: impl Fn() -> bool + 'static,
+    ) -> E {
+        el.__listen(
+            nsh_core::EventKind::LongPress,
+            nsh_core::element::Listener::from(move |_: &nsh_core::EventPayload| {
+                if !is_disabled() {
+                    self.fire_mobile();
+                }
+            }),
+        )
+    }
+}
+
 /// Miuix compact inverse `PlainTooltip` wrapping `nsh_base::tooltip`.
 #[component]
 pub fn Tooltip(props: TooltipProps, cx: Scope<TooltipEvent>) -> impl IntoElement {
@@ -126,6 +163,52 @@ pub fn Tooltip(props: TooltipProps, cx: Scope<TooltipEvent>) -> impl IntoElement
     let align = props.align;
     let trigger_menu = use_context::<DropdownTriggerOpenContext>();
     let suppressed_by_menu = move || trigger_menu.is_some_and(|c| c.open.get());
+
+    // Mobile (`!is_desktop()`) long-press bridge with monotonic `gen_id` + cancel handle
+    // so repeated long-presses or unmounts never let stale timers close a newer bubble.
+    let has_trigger = props.trigger.get_untracked().is_some();
+    let lp_ctx = if has_trigger {
+        Some(TooltipLongPressContext::provide())
+    } else {
+        use_context::<TooltipLongPressContext>()
+    };
+    let mobile_open = signal(false);
+    let mobile_gen = stored(0_u64);
+    let mobile_timer = stored(None::<Spawned<()>>);
+    cleanup(move || {
+        let _ = mobile_gen.try_with(|g| *g = g.wrapping_add(1));
+        if let Some(Some(handle)) = mobile_timer.try_with(Option::take) {
+            handle.cancel();
+        }
+    });
+
+    if let Some(ctx) = lp_ctx {
+        let first_lp = stored(true);
+        effect(move || {
+            let seq = ctx.0.get();
+            if first_lp.replace(false) || seq == 0 {
+                return;
+            }
+            untracked(|| {
+                if is_desktop() || props.disabled.get_untracked() || untracked(suppressed_by_menu) {
+                    return;
+                }
+                let token = mobile_gen.get().wrapping_add(1);
+                mobile_gen.replace(token);
+                if let Some(prev) = mobile_timer.replace(None) {
+                    prev.cancel();
+                }
+                crate::foundation::haptics::haptic_toggle();
+                mobile_open.set(true);
+                let handle = set_timeout(Duration::from_millis(1500), move || {
+                    if mobile_gen.try_with(|g| *g) == Some(token) {
+                        let _ = mobile_open.try_set(false);
+                    }
+                });
+                mobile_timer.replace(Some(handle));
+            });
+        });
+    }
 
     let root = base_tooltip()
         .placement(placement)
@@ -141,8 +224,12 @@ pub fn Tooltip(props: TooltipProps, cx: Scope<TooltipEvent>) -> impl IntoElement
         .open(move || {
             if suppressed_by_menu() {
                 Some(false)
+            } else if let Some(controlled) = props.open.get() {
+                Some(controlled)
+            } else if !is_desktop() {
+                Some(mobile_open.get())
             } else {
-                props.open.get()
+                None
             }
         })
         .default_open(props.default_open)
@@ -199,7 +286,7 @@ pub fn Tooltip(props: TooltipProps, cx: Scope<TooltipEvent>) -> impl IntoElement
             },
         );
 
-    root.children_each(props.children, move |child, _| {
+    let bubble = root.children_each(props.children, move |child, _| {
         if child.is_text() {
             text("")
                 .flex_shrink(1.0_f32)
@@ -213,7 +300,23 @@ pub fn Tooltip(props: TooltipProps, cx: Scope<TooltipEvent>) -> impl IntoElement
         } else {
             child.into_element()
         }
-    })
+    });
+
+    if has_trigger {
+        let lp = lp_ctx.expect("own TooltipLongPressContext provided when trigger is set");
+        view()
+            .flex_shrink_0()
+            .on_long_press(move |_: &PressEvent| {
+                if !props.disabled.get_untracked() {
+                    lp.fire_mobile();
+                }
+            })
+            .tooltip(bubble)
+            .child(props.trigger.place(|s| s))
+            .into_element()
+    } else {
+        bubble.into_element()
+    }
 }
 
 impl IntoTooltip for TooltipElement {

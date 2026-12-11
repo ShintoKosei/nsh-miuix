@@ -250,6 +250,7 @@ pub(crate) fn build_switch_visual(
                 let _ = track_progress.spring(target, MotionTokens::switch_track_color());
             }
             if next_on != cur_on {
+                crate::foundation::haptics::haptic_toggle();
                 on_toggle(next_on);
             }
         })
@@ -329,6 +330,11 @@ pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
             ..AccessibilityState::default()
         })
         .hit_slop(move || hit_slop(t, t.length(SWITCH_HEIGHT)))
+        .on_touch(move |ev: &TouchEvent| {
+            if ev.phase == nsh_core::TouchPhase::Cancel {
+                vis.on_up();
+            }
+        })
         .on_press_down(move |_: &PressEvent| vis.on_down(!disabled.get_untracked()))
         .on_press_up(move |_: &PressEvent| vis.on_up())
         .on_press(move |_: &PressEvent| {
@@ -336,6 +342,7 @@ pub fn Switch(props: SwitchProps, cx: Scope<SwitchEvent>) -> impl IntoElement {
                 return;
             }
             if !disabled.get_untracked() {
+                crate::foundation::haptics::haptic_toggle();
                 cx.emit(SwitchEvent::Change(!checked.get_untracked()));
             }
         })

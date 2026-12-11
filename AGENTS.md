@@ -43,14 +43,14 @@ Verify against the locked `nsh-core 0.9.0` source and `src/foundation/motion.rs`
 ### Phase 4: Validation (Single-Track Build Isolation & 2-Step Fast Delivery Protocol)
 1. **Single-Track Build Isolation Iron Rule (Highest Priority — 单轨构建隔离铁律)**:
    Because `nsh check` compiles into an isolated `.nsh/rust-describe` with `incremental = false`, `nsh test` compiles into `.nsh/rust`, and root `cargo` compiles into `target/` (3 separate non-shared Cargo caches), NEVER cross-trigger multiple tracks in the same turn:
-   - **Scenario A (Rust `src/` internal logic only, no public `Props`/`Event` signature change)**: run ONLY 1 root command: `cargo test --lib <unit_test_name>` or `cargo test --test <single_file> <test_name>`. **FORBIDDEN** in the same turn: `nsh check`, `nsh build`, or `nsh test`.
+   - **Scenario A (Rust `src/` internal logic only, no public `Props`/`Event` signature change)**: run ONLY 1 root command: `cargo test --lib <unit_test_name>` or `cargo test --test integration <test_name>`. **FORBIDDEN** in the same turn: `nsh check`, `nsh build`, or `nsh test`.
    - **Scenario B (`gallery/` TSX only, no `src/` Rust edits)**: run ONLY `nsh test --filter "<test_name>"` inside `gallery/` (or `tsc --noEmit` for pure type checks). **FORBIDDEN**: any `cargo` command.
    - **Scenario C (Changed public Rust `Props`/`Event` AND updated `gallery/` TSX together)**: run ONLY `nsh test --filter "<test_name>"` inside `gallery/` (it incrementally compiles Rust in the single `.nsh/rust` track and executes the target TSX test, skipping non-incremental `nsh check`/`nsh build` and duplicate root `cargo test`).
 2. **No Live Windows Launches / Screenshot Polling by Default**:
    - Unless the user **explicitly requests** screenshots or a live Windows check, **NEVER** start `nsh run --target windows`, `nsh dev`, or poll `desktop_list_windows`. Live visual/interactive acceptance is performed locally by the user; the agent verifies through Headless tests.
 3. **Routine Edits — Targeted Incremental Verification** (Full 6-Gate Suite only on explicit pre-release request):
-   - Add `cargo test --test tokens` only when tokens change; skip redundant 8-binary `cargo check --all-targets` and unfiltered full `cargo test` during routine work.
-   - **Full 6-Gate Suite** (`cargo fmt --check`, `cargo check --all-targets`, `cargo test`; `gallery/`: `nsh check`, `nsh build`, `nsh test -v`): execute **ONLY** when the user explicitly requests a pre-release full regression ("发版前全量回归 / Pre-release full gate").
+   - Add `cargo test --test integration tokens` only when tokens change; skip redundant `cargo check --all-targets` and unfiltered full `cargo test` during routine work.
+   - **Full Pre-Release Gate Suite** (`cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; `gallery/`: `nsh check`, `nsh test`; `docs/`: `bun run docs:build`): execute **ONLY** when running the Release Workflow below or when explicitly requested ("发版前全量回归 / Pre-release full gate").
 4. **No Redundant Exploratory Subagents**:
    - When the prompt already specifies target file paths, line numbers, and fix plans, **NEVER spawn exploratory subagents** to re-search Cargo caches or unrelated code. Read the target files directly, apply the edits, run the single-track targeted verification, and return a concise summary (target `<= 35` tool calls and `3–5` minutes per routine turn).
 5. **Headless-First Motion Verification**:
@@ -80,7 +80,7 @@ Report briefly and accurately:
    - All built-in icon names are exported from Rust (`Icons::names()`) so TSX
      never duplicates the icon list.
 6. **Keep `themes/default.json` generated.** Regenerate via
-   `NSH_MIUIX_WRITE=1 cargo test --test tokens` whenever tokens change.
+   `NSH_MIUIX_WRITE=1 cargo test --test integration tokens` whenever tokens change.
 
 ## Verified NSH 0.9.0 Toolchain & API Rules
 
@@ -176,9 +176,83 @@ Report briefly and accurately:
 ## Verification Commands
 
 - Routine single-track verification (default):
-  - Scenario A (Rust `src/` internals only): `cargo test --lib <test>` or `cargo test --test <file> <test>` (no `nsh` commands)
+  - Scenario A (Rust `src/` internals only): `cargo test --lib <test>` or `cargo test --test integration <test>` (no `nsh` commands)
   - Scenario B (`gallery/` TSX only): `nsh test --filter "<test>"` or `tsc --noEmit` (no `cargo` commands)
   - Scenario C (Public Rust `Props`/`Event` + `gallery/` TSX): `nsh test --filter "<test>"` only (skip `nsh check`, `nsh build`, and root `cargo test`)
-- Pre-release full 6-gate regression (only when explicitly requested):
-  - Rust crate (at repo root): `cargo fmt --check`, `cargo check --all-targets`, `cargo test`
-  - Showcase app (in `gallery/`): `nsh check`, `nsh build`, `nsh test -v`
+- Pre-release full gate regression (only when releasing or explicitly requested):
+  - Rust crate (at repo root): `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
+  - Showcase app (in `gallery/`): `nsh check`, `nsh test`
+  - Docs site (in `docs/`): `bun run docs:build`
+
+## Automated Release Workflow (Version Bump → Concise Changelog → GPG Push → CI Monitoring)
+
+Whenever the user asks to cut or publish a release (e.g., "发版 `v0.1.4`" / "release `0.1.4`"), execute this end-to-end SOP autonomously without waiting for intermediate prompts:
+
+### 1. Pre-Flight & Immutable Tag Protection
+- **Sync `main` first**: Run `git status -sb` and `git pull --rebase origin main` so local `main` includes any merged Dependabot/CI commits before editing.
+- **Protect published tags**: Query GitHub Releases (`/repos/ShintoKosei/nsh-miuix/releases`) and `https://crates.io/api/v1/crates/nsh-miuix/<X.Y.Z>`. **NEVER** force-push or delete a tag that is already published on GitHub Releases or `crates.io`.
+- **Prevent GitHub Actions HTTP `500` on re-tagging**: If re-spinning an **unpublished** tag whose previous `release.yml` run is still `in_progress`, `queued`, or `waiting` for deployment approval, you **MUST** first cancel and delete that old workflow run via the GitHub REST API (acquire token in-memory via `git credential fill` for `host=github.com`, routing `curl.exe` through `git config --get http.proxy` if set) **before** force-updating the tag. Never leave orphaned `waiting` deployments pointing to overwritten tags.
+
+### 2. Synchronized Version Bump (`X.Y.Z`)
+Update the version across all tracked manifests, fallbacks, and E2E assertions:
+1. `Cargo.toml` (`[package] version = "X.Y.Z"`) and `Cargo.lock` (refresh via `cargo check` or `cargo update -p nsh-miuix`).
+2. `gallery/nsh.json` (`"version": "X.Y.Z"`) and `gallery/nsh.lock` (`nsh-miuix` entry; refreshed automatically by `cd gallery && nsh check`).
+3. `gallery/pages/SettingsPage.tsx` (`appInfo().version ?? "X.Y.Z"` fallback).
+4. `gallery/pages/subpages/FeatureSubpages.tsx` (`AboutSubpage` `appInfo().version ?? "X.Y.Z"` fallback).
+5. `gallery/App.nav-routes.test.tsx` (and grep `gallery/*.test.tsx` for the previous `text:v...` assertion, updating it to `text:vX.Y.Z`).
+
+### 3. Concise One-Line-Per-Item `CHANGELOG.md` Rule (Strict Brevity)
+Prepend `## [vX.Y.Z] - YYYY-MM-DD` at the top of `CHANGELOG.md` (note: `.github/workflows/release.yml` automatically extracts this exact section as the GitHub Release body):
+- **Strictly 1 flat bullet line per change item**: Summarize each user-facing fix, feature, or pipeline improvement in **one concise sentence on a single line**.
+- **FORBIDDEN**: Multi-paragraph explanations, nested sub-bullets, file/line dumps, or verbose implementation essays.
+- **Template**:
+  ```markdown
+  ## [vX.Y.Z] - YYYY-MM-DD
+
+  [English](#en-vXYZ) · [简体中文](#zh-vXYZ)
+
+  ---
+
+  <a id="en-vXYZ"></a>
+
+  ### 🌍 English
+
+  - Short one-line summary of change 1.
+  - Short one-line summary of change 2.
+
+  ---
+
+  <a id="zh-vXYZ"></a>
+
+  ### 🇨🇳 简体中文
+
+  - 变更 1 的单行简明概括。
+  - 变更 2 的单行简明概括。
+  ```
+
+### 4. Full Pre-Release Local Gates
+Run and pass every gate with **0 warnings / 0 errors** before committing:
+1. `cargo fmt --all -- --check`
+2. `cargo clippy --all-targets -- -D warnings`
+3. `cargo test` (65+ tests in single-binary `tests/integration.rs`)
+4. `cargo package --locked --no-verify --allow-dirty --list` (verify `.cargo/`, `.github/`, `deny.toml` stay excluded and package size stays well under 10 MB)
+5. `cd gallery && nsh check && nsh test` (4 parallel `App.*.test.tsx` suites, 10/10 pass)
+6. `cd docs && bun run docs:build`
+
+### 5. GPG-Signed Commit, Annotated Tag & Push
+All release commits and tags **MUST** be GPG-signed (`-S` / `-s`, key `EEB138998E062E73A2ACB4E08526CFFFFF7F8526`):
+1. Stage tracked release files and commit with Conventional Commit title:
+   `git commit -S -m "chore(release): bump version to vX.Y.Z"`
+2. Verify signature (`git log -1 --show-signature`), then push `main` first:
+   `git push origin main`
+3. Create and push GPG-signed annotated tag `vX.Y.Z`:
+   `git tag -s vX.Y.Z -m "Release vX.Y.Z"`
+   `git push origin vX.Y.Z`
+
+### 6. CI / Docs / Release Pipeline Monitoring & Final Handoff
+- Poll GitHub Actions via REST API (`curl.exe` + `git config --get http.proxy` + in-memory `git credential fill` token; `gh` CLI is not installed on this machine):
+  1. Confirm `CI` (`ci.yml`) and `Build VitePress Docs & Web Demo` (`docs.yml`) reach `completed / success`.
+  2. Monitor `Transparent Multi-Platform Release` (`release.yml`) until all 10 platform build jobs (`windows` x64/arm64, `linux` x64/arm64, `macos` aarch64/x86_64, `ios`, `android` 4 signed APKs, `web`) succeed and the final `publish` job enters **`waiting`** (pending `environment: release` manual approval).
+- Report back concisely with:
+  - Direct **1-click GitHub Release & `crates.io` OIDC approval URL** (`https://github.com/ShintoKosei/nsh-miuix/actions/runs/<run_id>`).
+  - Live Web Demo URL (`https://nsh-miuix.8526.nl/demo/`) and commit/tag SHAs.

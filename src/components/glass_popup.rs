@@ -601,11 +601,12 @@ impl GlassPopupController {
             return;
         };
         let sa = untracked(safe_area);
+        let bottom_inset = sa.bottom.0.max(untracked(keyboard_height).0);
         let pos = compute_popup_rect(
             anchor,
             size,
             (vw, vh),
-            (sa.top.0, sa.right.0, sa.bottom.0, sa.left.0),
+            (sa.top.0, sa.right.0, bottom_inset, sa.left.0),
             placement,
             align,
             self.offset,
@@ -834,10 +835,11 @@ impl GlassPopupController {
         let vw = win.width.0.max(360.0);
         let vh = win.height.0.max(360.0);
         let sa = untracked(safe_area);
+        let bottom_inset = sa.bottom.0.max(untracked(keyboard_height).0);
         let min_x = SAFE_MARGIN + sa.left.0;
         let min_y = SAFE_MARGIN + sa.top.0;
         let right_pad = SAFE_MARGIN + sa.right.0;
-        let bottom_pad = SAFE_MARGIN + sa.bottom.0;
+        let bottom_pad = SAFE_MARGIN + bottom_inset;
         let closing = self.closing.try_get().unwrap_or(false);
         let end_r = if os4 { 24.0_f32 } else { 16.0_f32 };
 
@@ -1059,6 +1061,19 @@ impl GlassPopupController {
                 provide_text_color();
                 provide_context(GlassPopupContext {
                     close_fn: close_fn_store,
+                });
+                // Re-clamp popup bounds if keyboard height changes while open.
+                effect(move || {
+                    let _kb = keyboard_height();
+                    if self.ready.get_untracked() && !self.closing.get_untracked() {
+                        untracked(|| {
+                            self.recompute_settled_pos();
+                            if let Some((_, new_y)) = self.end_pos.try_with(|v| *v) {
+                                let _ = self.anim.try_with(|a| a.live_y.snap(new_y));
+                            }
+                            self.apply_frame(t.is_os4(), self.driver.is_running());
+                        });
+                    }
                 });
                 let dismiss_esc = on_dismiss_rc.clone();
                 let dismiss_outside_down = on_dismiss_rc.clone();

@@ -13,7 +13,11 @@ use crate::{
             SLIDER_TRACK_DISABLED, snap_slider_value, step_key_points,
         },
     },
-    foundation::motion::{FrameDriver, MotionTokens, SpringChannel, SpringSpec},
+    foundation::{
+        haptics::SliderHapticTracker,
+        motion::{FrameDriver, MotionTokens, SpringChannel, SpringSpec},
+        size::hit_slop,
+    },
     theme::{
         semantic::{
             DISABLED_ON_PRIMARY, ON_PRIMARY, RADIUS_FULL, SLIDER_KEY_POINT,
@@ -161,6 +165,21 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
     let track_width = stored(0.0_f64);
     let dragging_start = stored(None::<bool>);
     let last_dragged_start = stored(true);
+    let init_pts = key_points.get_untracked();
+    let start_haptic = stored(SliderHapticTracker::new(
+        init_s.min(init_e),
+        min.get_untracked(),
+        max.get_untracked(),
+        steps.get_untracked(),
+        &init_pts,
+    ));
+    let end_haptic = stored(SliderHapticTracker::new(
+        init_s.max(init_e),
+        min.get_untracked(),
+        max.get_untracked(),
+        steps.get_untracked(),
+        &init_pts,
+    ));
 
     effect(move || {
         let s_prop = props.start.get();
@@ -192,12 +211,15 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
         (s.min(e), s.max(e))
     };
 
-    let quantize = move |raw: f64| {
+    let quantize = move |raw: f64| -> (f64, bool) {
         let lo = min.get_untracked();
         let hi = max.get_untracked();
         let st_count = steps.get_untracked();
         if st_count > 0 {
-            return snap_slider_value(raw, lo, hi, st_count, &[], false, 0.0);
+            return (
+                snap_slider_value(raw, lo, hi, st_count, &[], false, 0.0),
+                false,
+            );
         }
         let st = step.get_untracked();
         let stepped = if st > 0.0 {
@@ -206,7 +228,7 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
             raw
         };
         let pts = key_points.get_untracked();
-        snap_slider_value(
+        let snapped = snap_slider_value(
             stepped,
             lo,
             hi,
@@ -214,10 +236,12 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
             &pts,
             snap_only.get_untracked(),
             magnet_threshold.get_untracked(),
-        )
+        );
+        let hit_kp = !pts.is_empty() && (snapped - stepped).abs() > 1e-4;
+        (snapped, hit_kp)
     };
 
-    let x_to_value = move |x: f64| {
+    let x_to_value = move |x: f64| -> (f64, bool) {
         let h = f64::from(t.length(SLIDER_HEIGHT).0);
         let inset = h * 0.5;
         let usable = (track_width.get() - h).max(1.0);
@@ -232,7 +256,7 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
             return;
         }
         let (cur_s, cur_e) = untracked(current_range);
-        let candidate = x_to_value(f64::from(ev.location.x.0));
+        let (candidate, hit_kp) = x_to_value(f64::from(ev.location.x.0));
         let d_start = (candidate - cur_s).abs();
         let d_end = (candidate - cur_e).abs();
         let pick_start = if (d_start - d_end).abs() < 1e-6 {
@@ -251,6 +275,23 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
         );
         dragging_start.replace(Some(next_is_start));
         last_dragged_start.replace(next_is_start);
+        let pts = key_points.get_untracked();
+        let active_val = if next_is_start { ns } else { ne };
+        let tracker = if next_is_start {
+            start_haptic
+        } else {
+            end_haptic
+        };
+        let _ = tracker.try_with(|tr| {
+            tr.on_user_value(
+                active_val,
+                min.get_untracked(),
+                max.get_untracked(),
+                steps.get_untracked(),
+                &pts,
+                hit_kp,
+            );
+        });
         live.set((ns, ne));
         cx.emit(RangeSliderEvent::Change(ns, ne));
     };
@@ -263,7 +304,7 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
             return;
         };
         let (cur_s, cur_e) = live.get_untracked();
-        let candidate = x_to_value(f64::from(ev.location.x.0));
+        let (candidate, hit_kp) = x_to_value(f64::from(ev.location.x.0));
         let (ns, ne, next_is_start) = push_range_with_swap(
             cur_s,
             cur_e,
@@ -275,6 +316,23 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
         dragging_start.replace(Some(next_is_start));
         last_dragged_start.replace(next_is_start);
         if (ns - cur_s).abs() > 1e-9 || (ne - cur_e).abs() > 1e-9 {
+            let pts = key_points.get_untracked();
+            let active_val = if next_is_start { ns } else { ne };
+            let tracker = if next_is_start {
+                start_haptic
+            } else {
+                end_haptic
+            };
+            let _ = tracker.try_with(|tr| {
+                tr.on_user_value(
+                    active_val,
+                    min.get_untracked(),
+                    max.get_untracked(),
+                    steps.get_untracked(),
+                    &pts,
+                    hit_kp,
+                );
+            });
             live.set((ns, ne));
             cx.emit(RangeSliderEvent::Change(ns, ne));
         }
@@ -551,6 +609,7 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
         .h(move || t.length(SLIDER_HEIGHT))
         .rounded(move || t.length(RADIUS_FULL))
         .overflow_hidden()
+        .hit_slop(move || hit_slop(t, t.length(SLIDER_HEIGHT)))
         .on_touch(move |ev: &TouchEvent| hlock.on_touch(ev.phase, !disabled.get_untracked()))
         .bg(move || {
             if disabled.get() {

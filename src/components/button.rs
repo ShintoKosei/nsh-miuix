@@ -174,68 +174,72 @@ pub fn Button(props: ButtonProps, cx: Scope<ButtonEvent>) -> impl IntoElement {
     let font_size = move || t.length(font_size_token(size.get()));
 
     let press_ctrl = PressController::indication();
+    let tooltip_lp = use_context::<crate::components::tooltip::TooltipLongPressContext>();
 
-    press_ctrl.bind(
-        base_button()
-            .disabled(idle)
-            .accessibility_label(props.accessibility_label)
-            .hit_slop(move || hit_slop(t, height()))
-            .on_layout(move |b: &Bounds<Points>| press_ctrl.record_layout(b))
-            .on_mouse_enter(move |_: &MouseEvent| press_ctrl.hover_enter(!untracked(idle)))
-            .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
-            .on_press_down(move |_: &_| press_ctrl.down(!untracked(idle)))
-            .on_press_up(move |_: &_| press_ctrl.up())
-            .on_press(move |_: &_| cx.emit(ButtonEvent::Press))
-            .relative()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .gap(move || t.length(BUTTON_GAP))
-            .min_w(px(58.0))
-            .h(height)
-            .px(move || t.length(padding_x_token(size.get())))
-            .rounded(move || button_radius(t, size.get()))
-            .overflow_hidden()
-            .bg(move || bg_color(t, variant.get(), disabled.get()))
-            .text_color(move || fg_color(t, variant.get(), disabled.get()))
-            .text_size(font_size)
-            .line_height(move || line_height(font_size()))
-            .font_weight(FontWeight::NORMAL)
-            .child(dynamic(move || match variant.get() {
-                ButtonVariant::Primary | ButtonVariant::Destructive => {
-                    press_ctrl.indication_overlay_on_accent()
-                }
-                ButtonVariant::Default | ButtonVariant::Ghost => press_ctrl.indication_overlay(),
-            }))
-            .child(when(
-                move || loading.get(),
-                move || {
-                    let spin = motion::spin_angle(move || loading.get(), 850.0);
-                    view()
-                        .items_center()
-                        .justify_center()
-                        .bind_rotate(&spin)
-                        .child(icon_view(
-                            t,
-                            || IconName::LoaderCircle,
-                            move || t.length(icon_size_token(size.get())),
-                        ))
-                },
-            ))
-            .children_each(props.children, move |child, _| {
-                if child.is_text() {
-                    text("")
-                        .text_size(font_size)
-                        .line_height(move || line_height(font_size()))
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(move || fg_color(t, variant.get(), disabled.get()))
-                        .child(child)
-                        .into_element()
-                } else {
-                    child.into_element()
-                }
-            }),
-    )
+    let btn = base_button()
+        .disabled(idle)
+        .accessibility_label(props.accessibility_label)
+        .hit_slop(move || hit_slop(t, height()))
+        .on_layout(move |b: &Bounds<Points>| press_ctrl.record_layout(b))
+        .on_mouse_enter(move |_: &MouseEvent| press_ctrl.hover_enter(!untracked(idle)))
+        .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
+        .on_press_down(move |_: &_| press_ctrl.down(!untracked(idle)))
+        .on_press_up(move |_: &_| press_ctrl.up())
+        .on_press(move |_: &_| cx.emit(ButtonEvent::Press))
+        .relative()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(move || t.length(BUTTON_GAP))
+        .min_w(px(58.0))
+        .h(height)
+        .px(move || t.length(padding_x_token(size.get())))
+        .rounded(move || button_radius(t, size.get()))
+        .overflow_hidden()
+        .bg(move || bg_color(t, variant.get(), disabled.get()))
+        .text_color(move || fg_color(t, variant.get(), disabled.get()))
+        .text_size(font_size)
+        .line_height(move || line_height(font_size()))
+        .font_weight(FontWeight::NORMAL)
+        .child(dynamic(move || match variant.get() {
+            ButtonVariant::Primary | ButtonVariant::Destructive => {
+                press_ctrl.indication_overlay_on_accent()
+            }
+            ButtonVariant::Default | ButtonVariant::Ghost => press_ctrl.indication_overlay(),
+        }))
+        .child(when(
+            move || loading.get(),
+            move || {
+                let spin = motion::spin_angle(move || loading.get(), 850.0);
+                view()
+                    .items_center()
+                    .justify_center()
+                    .bind_rotate(&spin)
+                    .child(icon_view(
+                        t,
+                        || IconName::LoaderCircle,
+                        move || t.length(icon_size_token(size.get())),
+                    ))
+            },
+        ))
+        .children_each(props.children, move |child, _| {
+            if child.is_text() {
+                text("")
+                    .text_size(font_size)
+                    .line_height(move || line_height(font_size()))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(move || fg_color(t, variant.get(), disabled.get()))
+                    .child(child)
+                    .into_element()
+            } else {
+                child.into_element()
+            }
+        });
+    let btn = match tooltip_lp {
+        Some(lp) => lp.bind_component_long_press(btn, move || untracked(idle)),
+        None => btn,
+    };
+    press_ctrl.bind_component(btn)
 }
 
 /// Visual tone of [`TextButton`].
@@ -301,45 +305,49 @@ pub fn TextButton(props: TextButtonProps, cx: Scope<TextButtonEvent>) -> impl In
     };
 
     let press_ctrl = PressController::indication();
+    let tooltip_lp = use_context::<crate::components::tooltip::TooltipLongPressContext>();
 
-    press_ctrl.bind(
-        base_button()
-            .disabled(disabled)
-            .accessibility_label(props.accessibility_label)
-            .hit_slop(move || hit_slop(t, height()))
-            .on_layout(move |b: &Bounds<Points>| press_ctrl.record_layout(b))
-            .on_mouse_enter(move |_: &MouseEvent| press_ctrl.hover_enter(!disabled.get_untracked()))
-            .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
-            .on_press_down(move |_: &_| press_ctrl.down(!disabled.get_untracked()))
-            .on_press_up(move |_: &_| press_ctrl.up())
-            .on_press(move |_: &_| cx.emit(TextButtonEvent::Press))
-            .relative()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .gap(move || t.length(BUTTON_GAP))
-            .h(height)
-            .px(px(10.0))
-            .rounded(move || button_radius(t, size.get()))
-            .overflow_hidden()
-            .bg(AdaptiveColor::TRANSPARENT)
-            .text_color(fg)
-            .text_size(font_size)
-            .line_height(move || line_height(font_size()))
-            .font_weight(FontWeight::NORMAL)
-            .child(press_ctrl.indication_overlay())
-            .children_each(props.children, move |child, _| {
-                if child.is_text() {
-                    text("")
-                        .text_size(font_size)
-                        .line_height(move || line_height(font_size()))
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(fg)
-                        .child(child)
-                        .into_element()
-                } else {
-                    child.into_element()
-                }
-            }),
-    )
+    let btn = base_button()
+        .disabled(disabled)
+        .accessibility_label(props.accessibility_label)
+        .hit_slop(move || hit_slop(t, height()))
+        .on_layout(move |b: &Bounds<Points>| press_ctrl.record_layout(b))
+        .on_mouse_enter(move |_: &MouseEvent| press_ctrl.hover_enter(!disabled.get_untracked()))
+        .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
+        .on_press_down(move |_: &_| press_ctrl.down(!disabled.get_untracked()))
+        .on_press_up(move |_: &_| press_ctrl.up())
+        .on_press(move |_: &_| cx.emit(TextButtonEvent::Press))
+        .relative()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(move || t.length(BUTTON_GAP))
+        .h(height)
+        .px(px(10.0))
+        .rounded(move || button_radius(t, size.get()))
+        .overflow_hidden()
+        .bg(AdaptiveColor::TRANSPARENT)
+        .text_color(fg)
+        .text_size(font_size)
+        .line_height(move || line_height(font_size()))
+        .font_weight(FontWeight::NORMAL)
+        .child(press_ctrl.indication_overlay())
+        .children_each(props.children, move |child, _| {
+            if child.is_text() {
+                text("")
+                    .text_size(font_size)
+                    .line_height(move || line_height(font_size()))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(fg)
+                    .child(child)
+                    .into_element()
+            } else {
+                child.into_element()
+            }
+        });
+    let btn = match tooltip_lp {
+        Some(lp) => lp.bind_component_long_press(btn, move || disabled.get_untracked()),
+        None => btn,
+    };
+    press_ctrl.bind_component(btn)
 }

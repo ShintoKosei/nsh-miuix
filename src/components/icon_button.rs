@@ -119,6 +119,7 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
     };
 
     let press_ctrl = PressController::indication();
+    let tooltip_lp = use_context::<crate::components::tooltip::TooltipLongPressContext>();
     let use_glass_indication = glass_prop
         .get_untracked()
         .unwrap_or_else(|| topbar_ctx.is_some_and(|c| c.glass.get_untracked()));
@@ -134,115 +135,115 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
     // Keep `base_button()` as the root element (required so `DropdownMenu.trigger` & `Tooltip`
     // receive activation directly), without `overflow_hidden()` on the root so the circular
     // floating shadow renders cleanly while the glass disc & hover overlay clip individually.
-    press_ctrl.bind(
-        base_button()
-            .disabled(disabled)
-            .accessibility_label(props.accessibility_label)
-            .hit_slop(move || hit_slop(t, side()))
-            .on_layout(move |b: &Bounds<Points>| press_ctrl.record_layout(b))
-            .on_mouse_enter(move |_: &MouseEvent| press_ctrl.hover_enter(!disabled.get_untracked()))
-            .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
-            .on_press_down(move |_: &_| press_ctrl.down(!disabled.get_untracked()))
-            .on_press_up(move |_: &_| press_ctrl.up())
-            .on_press(move |_: &_| cx.emit(IconButtonEvent::Press))
-            .relative()
-            .items_center()
-            .justify_center()
-            .w(side)
-            .h(side)
-            .rounded(move || t.length(ICON_BUTTON_RADIUS))
-            .bg(move || t.color(ICON_BUTTON_BACKGROUND))
-            .style_when(
-                move || glass_active.get(),
-                move |s| s.shadow(glass_shadow.clone()),
-            )
-            .text_color(move || {
-                if disabled.get() {
-                    t.color(DISABLED_ON_SURFACE)
-                } else if toolbar_ctx.is_some_and(|c| c.on_accent.get()) {
-                    t.color(ON_PRIMARY)
-                } else {
-                    t.color(ICON_BUTTON_FOREGROUND)
-                }
-            })
-            .child(
-                // Independent frosted glass circular disc fading smoothly on scroll.
-                view()
-                    .test_id("glass-icon-button-surface")
-                    .absolute()
-                    .inset_0()
-                    .rounded(move || t.length(ICON_BUTTON_RADIUS))
-                    .overflow_hidden()
-                    .pointer_events(PointerEvents::None)
-                    .bg(move || {
-                        crate::components::blur::ios_glass_tint(
-                            t.color(GLASS_NAV_BAR_BACKGROUND),
-                            0.35,
-                        )
-                    })
-                    .border(px(0.8))
-                    .border_color(move || t.color(GLASS_EDGE_STROKE))
-                    .backdrop_material(nsh_core::BackdropMaterial::Thin)
-                    .style_when(
-                        move || glass_active.get() && !t.is_dark(),
-                        |s| {
-                            if nsh_core::element::os() == nsh_core::platform::Os::Ios {
-                                s.backdrop_blur(px(30.0))
-                            } else {
-                                s.backdrop_blur(px(20.0))
-                                    .backdrop_saturate(1.80)
-                                    .backdrop_brightness(1.05)
-                            }
-                        },
-                    )
-                    .style_when(
-                        move || glass_active.get() && t.is_dark(),
-                        |s| {
-                            if nsh_core::element::os() == nsh_core::platform::Os::Ios {
-                                s.backdrop_blur(px(30.0))
-                            } else {
-                                s.backdrop_blur(px(20.0))
-                                    .backdrop_saturate(1.60)
-                                    .backdrop_brightness(0.96)
-                            }
-                        },
-                    )
-                    .bind_opacity(&glass_alpha),
-            )
-            .child(
-                view()
-                    .absolute()
-                    .inset_0()
-                    .rounded(move || t.length(ICON_BUTTON_RADIUS))
-                    .overflow_hidden()
-                    .pointer_events(PointerEvents::None)
-                    .child(if use_glass_indication {
-                        press_ctrl.indication_overlay_glass_button()
-                    } else {
-                        press_ctrl.indication_overlay()
-                    }),
-            )
-            .child(dynamic(move || {
-                props.icon.get().map(|name| {
-                    icon_view(
-                        t,
-                        move || name.clone(),
-                        move || {
-                            if let Some(custom) = icon_size_prop.get() {
-                                px(custom * t.scale_factor())
-                            } else if size.get() == Size::Md {
-                                if is_topbar_glass() {
-                                    px(28.0 * t.scale_factor())
-                                } else {
-                                    px(24.0 * t.scale_factor())
-                                }
-                            } else {
-                                t.length(icon_size_token(size.get()))
-                            }
-                        },
-                    )
+    let btn = base_button()
+        .disabled(disabled)
+        .accessibility_label(props.accessibility_label)
+        .hit_slop(move || hit_slop(t, side()))
+        .on_layout(move |b: &Bounds<Points>| press_ctrl.record_layout(b))
+        .on_mouse_enter(move |_: &MouseEvent| press_ctrl.hover_enter(!disabled.get_untracked()))
+        .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
+        .on_press_down(move |_: &_| press_ctrl.down(!disabled.get_untracked()))
+        .on_press_up(move |_: &_| press_ctrl.up())
+        .on_press(move |_: &_| cx.emit(IconButtonEvent::Press))
+        .relative()
+        .items_center()
+        .justify_center()
+        .w(side)
+        .h(side)
+        .rounded(move || t.length(ICON_BUTTON_RADIUS))
+        .bg(move || t.color(ICON_BUTTON_BACKGROUND))
+        .style_when(
+            move || glass_active.get(),
+            move |s| s.shadow(glass_shadow.clone()),
+        )
+        .text_color(move || {
+            if disabled.get() {
+                t.color(DISABLED_ON_SURFACE)
+            } else if toolbar_ctx.is_some_and(|c| c.on_accent.get()) {
+                t.color(ON_PRIMARY)
+            } else {
+                t.color(ICON_BUTTON_FOREGROUND)
+            }
+        })
+        .child(
+            // Independent frosted glass circular disc fading smoothly on scroll.
+            view()
+                .test_id("glass-icon-button-surface")
+                .absolute()
+                .inset_0()
+                .rounded(move || t.length(ICON_BUTTON_RADIUS))
+                .overflow_hidden()
+                .pointer_events(PointerEvents::None)
+                .bg(move || {
+                    crate::components::blur::ios_glass_tint(t.color(GLASS_NAV_BAR_BACKGROUND), 0.35)
                 })
-            }))
-            .child(props.children),
-    )
+                .border(px(0.8))
+                .border_color(move || t.color(GLASS_EDGE_STROKE))
+                .backdrop_material(nsh_core::BackdropMaterial::Thin)
+                .style_when(
+                    move || glass_active.get() && !t.is_dark(),
+                    |s| {
+                        if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                            s.backdrop_blur(px(30.0))
+                        } else {
+                            s.backdrop_blur(px(20.0))
+                                .backdrop_saturate(1.80)
+                                .backdrop_brightness(1.05)
+                        }
+                    },
+                )
+                .style_when(
+                    move || glass_active.get() && t.is_dark(),
+                    |s| {
+                        if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                            s.backdrop_blur(px(30.0))
+                        } else {
+                            s.backdrop_blur(px(20.0))
+                                .backdrop_saturate(1.60)
+                                .backdrop_brightness(0.96)
+                        }
+                    },
+                )
+                .bind_opacity(&glass_alpha),
+        )
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .rounded(move || t.length(ICON_BUTTON_RADIUS))
+                .overflow_hidden()
+                .pointer_events(PointerEvents::None)
+                .child(if use_glass_indication {
+                    press_ctrl.indication_overlay_glass_button()
+                } else {
+                    press_ctrl.indication_overlay()
+                }),
+        )
+        .child(dynamic(move || {
+            props.icon.get().map(|name| {
+                icon_view(
+                    t,
+                    move || name.clone(),
+                    move || {
+                        if let Some(custom) = icon_size_prop.get() {
+                            px(custom * t.scale_factor())
+                        } else if size.get() == Size::Md {
+                            if is_topbar_glass() {
+                                px(28.0 * t.scale_factor())
+                            } else {
+                                px(24.0 * t.scale_factor())
+                            }
+                        } else {
+                            t.length(icon_size_token(size.get()))
+                        }
+                    },
+                )
+            })
+        }))
+        .child(props.children);
+    let btn = match tooltip_lp {
+        Some(lp) => lp.bind_component_long_press(btn, move || disabled.get_untracked()),
+        None => btn,
+    };
+    press_ctrl.bind_component(btn)
 }

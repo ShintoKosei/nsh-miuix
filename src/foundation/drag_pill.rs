@@ -766,6 +766,9 @@ impl GlassDragPill {
         };
         let prev_idx = self.cur_slot_idx.get();
         let changed_item = next_idx != prev_idx;
+        if changed_item {
+            crate::foundation::haptics::haptic_selection();
+        }
         self.cur_slot_idx.replace(next_idx);
         if self.active_drag_idx.get_untracked() != Some(next_idx) {
             self.active_drag_idx.set(Some(next_idx));

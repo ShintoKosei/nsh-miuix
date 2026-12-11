@@ -233,6 +233,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             win.width.0 >= 840.0 && win.height.0 >= 480.0
         };
         let pane_h = move || window().height.0.max(240.0);
+        let kb_lift = move || (keyboard_height().0 - safe_area().bottom.0).max(0.0);
 
         let panel = view()
             .test_id("dialog-panel")
@@ -243,13 +244,16 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                     .unwrap_or_else(|| f32::from(t.length(DIALOG_MAX_WIDTH)));
                 responsive_dialog_max_width(pref, 12.0)
             })
-            .style_when(is_large, move |s| {
-                s.max_h(move || {
-                    let sa = safe_area();
-                    let avail = (pane_h() - sa.top.0 - sa.bottom.0).max(240.0);
-                    px((avail * 0.667).max(200.0))
-                })
+            .max_h(move || {
+                let sa = safe_area();
+                let avail = (pane_h() - sa.top.0 - sa.bottom.0 - kb_lift() - 24.0).max(160.0);
+                if is_large() {
+                    px((avail * 0.667).min(avail).max(160.0))
+                } else {
+                    px(avail)
+                }
             })
+            .clears_keyboard(true)
             .flex_col()
             .gap(move || t.length(DIALOG_GAP))
             .py(move || t.length(DIALOG_PADDING))
@@ -406,7 +410,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                     .justify_center()
                     .style_when(move || !is_large(), |s| s.justify_end())
                     .pt(move || px(12.0 + safe_area().top.0))
-                    .pb(move || px(12.0 + safe_area().bottom.0))
+                    .pb(move || px(12.0 + safe_area().bottom.0 + kb_lift()))
                     .pl(move || px(12.0 + safe_area().left.0))
                     .pr(move || px(12.0 + safe_area().right.0))
                     .child(
@@ -432,6 +436,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
                             })
                             .on_press(move || {
                                 if close_on_backdrop.get_untracked() {
+                                    nsh_core::element::dismiss_keyboard();
                                     cx.emit(DialogEvent::Cancel);
                                     cx.emit(DialogEvent::OpenChange(false));
                                 }

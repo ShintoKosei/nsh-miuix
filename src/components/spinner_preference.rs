@@ -252,6 +252,7 @@ pub fn SpinnerPreference(
     let first_hold = stored(true);
     effect(move || {
         let held = hold_active.get();
+        press_ctrl.set_held(held);
         if first_hold.get() {
             first_hold.replace(false);
             if held {
@@ -443,6 +444,19 @@ pub fn SpinnerPreference(
                 press_ctrl.hover_enter(!disabled.get_untracked());
             })
             .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
+            .__listen(
+                nsh_core::EventKind::Touch,
+                nsh_core::element::Listener::from(move |payload: &nsh_core::EventPayload| {
+                    if let nsh_core::EventPayload::Touch(ev) = payload
+                        && ev.phase == nsh_core::TouchPhase::Cancel
+                    {
+                        pointer_down.set(false);
+                        if !hold_active.get_untracked() {
+                            press_ctrl.cancel();
+                        }
+                    }
+                }),
+            )
             .on_press_down(move |_: &_| {
                 pointer_down.set(true);
                 press_ctrl.down(!disabled.get_untracked());
@@ -455,6 +469,7 @@ pub fn SpinnerPreference(
             })
             .on_press(move |_: &_| {
                 if !disabled.get_untracked() {
+                    crate::foundation::haptics::haptic_menu_open();
                     dialog_open.set(true);
                     cx.emit(SpinnerPreferenceEvent::OpenChange(true));
                 }
@@ -545,6 +560,7 @@ pub fn SpinnerPreference(
                                 if item_disabled {
                                     return;
                                 }
+                                crate::foundation::haptics::haptic_selection();
                                 on_pick();
                                 if close_on_pick {
                                     dialog_open.set(false);
@@ -724,6 +740,14 @@ pub fn SpinnerPreference(
             press_ctrl.hover_enter(!disabled.get_untracked());
         })
         .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
+        .on_touch(move |ev: &nsh_core::TouchEvent| {
+            if ev.phase == nsh_core::TouchPhase::Cancel {
+                pointer_down.set(false);
+                if !hold_active.get_untracked() {
+                    press_ctrl.cancel();
+                }
+            }
+        })
         .on_press_down(move |_: &PressEvent| {
             pointer_down.set(true);
             press_ctrl.down(!disabled.get_untracked());
@@ -735,7 +759,11 @@ pub fn SpinnerPreference(
             }
         })
         .on_press(move |_: &PressEvent| {
-            set_popup_open(!popup_open.get_untracked());
+            let next = !popup_open.get_untracked();
+            if next && !disabled.get_untracked() {
+                crate::foundation::haptics::haptic_menu_open();
+            }
+            set_popup_open(next);
         })
         .child(press_ctrl.indication_overlay())
         .child(build_trigger_body());
@@ -849,6 +877,7 @@ pub fn SpinnerPreference(
                                     if disabled.get_untracked() || item_disabled {
                                         return;
                                     }
+                                    crate::foundation::haptics::haptic_selection();
                                     on_pick();
                                     let close_on_pick =
                                         collapse_prop.get_untracked().unwrap_or(!grouped);

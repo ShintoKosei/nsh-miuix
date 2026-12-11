@@ -21,6 +21,7 @@ use crate::{
         icon::{IconName, icon_view, provide_text_color},
         motion::{MotionTokens, Presence, compose_spring},
         press::PressController,
+        size::hit_slop_edges,
         typography::{line_height, medium, miuix_font_family, semibold},
     },
     theme::{
@@ -109,6 +110,8 @@ fn snackbar_action_pill(
     let press_ctrl = PressController::indication();
     press_ctrl.bind(
         base_button()
+            // Asymmetric 44pt height touch slop: right edge capped at 3.5pt (< half of 8pt gap to dismiss button).
+            .hit_slop(move || hit_slop_edges(t, px(9.0), px(3.5), px(9.0), px(8.0)))
             .on_layout(move |b: &Bounds<Points>| press_ctrl.record_layout(b))
             .on_mouse_enter(move |_: &MouseEvent| press_ctrl.hover_enter(true))
             .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
@@ -148,6 +151,8 @@ fn snackbar_dismiss_icon(
     };
     base_button()
         .accessibility_label(Some(SharedString::from("Dismiss")))
+        // Asymmetric 44x44 touch area: left edge capped at 3.5pt (< half of 8pt gap to action pill), right expands 16.5pt outward.
+        .hit_slop(move || hit_slop_edges(t, px(10.0), px(16.5), px(10.0), px(3.5)))
         .on_press(move |_: &_| on_press())
         .flex_shrink_0()
         .w(px(24.0))

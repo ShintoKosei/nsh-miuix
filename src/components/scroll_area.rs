@@ -13,10 +13,10 @@ use nsh_base::{
     scrollbar as base_scrollbar,
 };
 use nsh_core::{
-    Haptic, TouchEvent, TouchPhase, WheelEvent,
+    Haptic, KeyboardDismissMode, TouchEvent, TouchPhase, WheelEvent,
     element::{
         AnimatedValue, ClaimRequest, ElementRef, LayoutTransition, ResponderEvent, ScrollEvent,
-        TouchClaim, animated_value, haptic, os,
+        TouchClaim, animated_value, dismiss_keyboard, haptic, os,
     },
     geometry::Axis,
     platform::Os,
@@ -883,6 +883,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 .min_w(px(0.0))
                 .element_ref(&vertical_ref)
                 .scrollbar(!drawn)
+                .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                 .smooth_wheel(true)
                 .wheel_line_height(px(36.0))
                 .bounces(true)
@@ -902,9 +903,10 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 s = s.scroll_value(&sync.offset_y);
             }
             if enable_ptr {
-                s = s
-                    .refreshing(refreshing)
-                    .on_refresh(move || cx.emit(ScrollAreaEvent::Refresh));
+                s = s.refreshing(refreshing).on_refresh(move || {
+                    crate::foundation::haptics::haptic_refresh();
+                    cx.emit(ScrollAreaEvent::Refresh);
+                });
             }
             s.child(
                 view()
@@ -951,6 +953,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
             .min_w(px(0.0))
             .element_ref(&horizontal_ref)
             .scrollbar(!drawn)
+            .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
             .smooth_wheel(true)
             .wheel_line_height(px(36.0))
             .on_layout(move |bounds: &Bounds<Points>| {
@@ -996,6 +999,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 .min_w(px(0.0))
                 .element_ref(&vertical_ref)
                 .scrollbar(!drawn)
+                .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                 .smooth_wheel(true)
                 .wheel_line_height(px(36.0))
                 .on_layout(move |bounds: &Bounds<Points>| {
@@ -1091,6 +1095,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
         )
         .keep_touches(true)
         .on_responder_grant(move |ev: &ResponderEvent| {
+            dismiss_keyboard();
             inertia_driver.stop();
             settle_gen.replace(settle_gen.get().wrapping_add(1));
             gesture_active.replace(true);

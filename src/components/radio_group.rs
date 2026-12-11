@@ -161,6 +161,9 @@ pub fn Radio(props: RadioProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             .on_change(move |_: &bool| {
                 press_ctrl.down(!untracked(disabled));
                 press_ctrl.up();
+                if !untracked(disabled) {
+                    crate::foundation::haptics::haptic_toggle();
+                }
                 if let Some(g) = group {
                     g.cx.emit(RadioGroupEvent::Change(value.get_untracked()));
                 }

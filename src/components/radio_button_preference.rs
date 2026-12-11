@@ -86,7 +86,7 @@ pub fn RadioButtonPreference(
     let title_size = move || t.length(PREFERENCE_TITLE_FONT_SIZE);
     let summary_size = move || t.length(PREFERENCE_SUMMARY_FONT_SIZE);
 
-    press_ctrl.bind(
+    press_ctrl.bind_component(
         base_button()
             .disabled(disabled)
             .selected(selected)
@@ -98,7 +98,12 @@ pub fn RadioButtonPreference(
             .on_mouse_leave(move |_: &MouseEvent| press_ctrl.hover_leave())
             .on_press_down(move |_: &_| press_ctrl.down(!disabled.get_untracked()))
             .on_press_up(move |_: &_| press_ctrl.up())
-            .on_press(move |_: &_| cx.emit(RadioButtonPreferenceEvent::Select))
+            .on_press(move |_: &_| {
+                if !disabled.get_untracked() {
+                    crate::foundation::haptics::haptic_toggle();
+                }
+                cx.emit(RadioButtonPreferenceEvent::Select);
+            })
             .relative()
             .w_full()
             .overflow_hidden()

@@ -536,12 +536,17 @@ export function HomePage(props: { state: GalleryState }) {
           <SmallTitle text={t("home.tooltip")} />
           <Card padded>
             <View class="w-full flex-row items-center justify-around">
-              <IconButton
-                icon="Edit"
-                accessibilityLabel="Plain Tooltip Trigger"
-                tooltip={<Tooltip>Edit</Tooltip>}
-                onPress={() => {}}
-              />
+              <Tooltip
+                trigger={
+                  <IconButton
+                    icon="Edit"
+                    accessibilityLabel="Plain Tooltip Trigger"
+                    onPress={() => {}}
+                  />
+                }
+              >
+                Edit
+              </Tooltip>
               <RichTooltip
                 title="Rich tooltip"
                 text="Rich tooltips show a title, supporting text, and an optional action. Move onto the tooltip to use the action, or tap outside to dismiss."

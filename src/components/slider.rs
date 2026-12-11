@@ -8,7 +8,7 @@
 
 use nsh_base::{SliderValue, slider as base_slider};
 use nsh_core::{
-    TouchEvent,
+    TouchEvent, TouchPhase,
     element::{Style, StyleRefinement, animated_value},
     geometry::Axis,
     prelude::*,
@@ -16,7 +16,11 @@ use nsh_core::{
 
 use crate::{
     components::nav_transition::HorizontalLockGuard,
-    foundation::motion::{FrameDriver, MotionTokens, SpringChannel, SpringSpec},
+    foundation::{
+        haptics::SliderHapticTracker,
+        motion::{FrameDriver, MotionTokens, SpringChannel, SpringSpec},
+        size::hit_slop,
+    },
     theme::{
         semantic::{
             DISABLED_ON_PRIMARY, DISABLED_PRIMARY_SLIDER, DISABLED_SECONDARY, ON_PRIMARY, PRIMARY,
@@ -204,6 +208,17 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     let active_drag = signal(false);
     let last_frac = stored(init_frac);
     let last_magnet_snap = stored(false);
+    let init_kps = key_points.get_untracked();
+    let haptic_tracker = stored(SliderHapticTracker::new(
+        props
+            .value
+            .get_untracked()
+            .unwrap_or_else(|| props.default_value.get_untracked()),
+        min.get_untracked(),
+        max.get_untracked(),
+        steps.get_untracked(),
+        &init_kps,
+    ));
 
     // Desktop hover / press / drag inner-dot bloom (`Slider.kt:142`: `1.0 <-> 1.127`, `spring(0.60, 987)`).
     let thumb_bloom =
@@ -308,6 +323,17 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
             last_magnet_snap.replace(hit_kp);
             if !disabled.get_untracked() {
                 active_drag.set(true);
+                let pts = key_points.get_untracked();
+                let _ = haptic_tracker.try_with(|tr| {
+                    tr.on_user_value(
+                        s,
+                        min.get_untracked(),
+                        max.get_untracked(),
+                        steps.get_untracked(),
+                        &pts,
+                        hit_kp,
+                    );
+                });
             }
             if props.value.get_untracked().is_none() {
                 internal.set(s);
@@ -487,7 +513,13 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
         .h(move || t.length(SLIDER_HEIGHT))
         .rounded(move || t.length(RADIUS_FULL))
         .overflow_hidden()
-        .on_touch(move |ev: &TouchEvent| hlock.on_touch(ev.phase, !disabled.get_untracked()))
+        .hit_slop(move || hit_slop(t, t.length(SLIDER_HEIGHT)))
+        .on_touch(move |ev: &TouchEvent| {
+            hlock.on_touch(ev.phase, !disabled.get_untracked());
+            if ev.phase == TouchPhase::Cancel {
+                active_drag.set(false);
+            }
+        })
         .bg(move || {
             if disabled.get() {
                 t.color(SLIDER_TRACK_DISABLED)
@@ -609,6 +641,17 @@ pub fn VerticalSlider(props: VerticalSliderProps, cx: Scope<SliderEvent>) -> imp
     let active_drag = signal(false);
     let last_frac = stored(init_frac);
     let last_magnet_snap = stored(false);
+    let init_kps = key_points.get_untracked();
+    let haptic_tracker = stored(SliderHapticTracker::new(
+        props
+            .value
+            .get_untracked()
+            .unwrap_or_else(|| props.default_value.get_untracked()),
+        min.get_untracked(),
+        max.get_untracked(),
+        steps.get_untracked(),
+        &init_kps,
+    ));
 
     let thumb_bloom =
         computed(move || !disabled.get() && (hovered_thumb.get() || active_drag.get()));
@@ -708,6 +751,17 @@ pub fn VerticalSlider(props: VerticalSliderProps, cx: Scope<SliderEvent>) -> imp
             last_magnet_snap.replace(hit_kp);
             if !disabled.get_untracked() {
                 active_drag.set(true);
+                let pts = key_points.get_untracked();
+                let _ = haptic_tracker.try_with(|tr| {
+                    tr.on_user_value(
+                        s,
+                        min.get_untracked(),
+                        max.get_untracked(),
+                        steps.get_untracked(),
+                        &pts,
+                        hit_kp,
+                    );
+                });
             }
             if props.value.get_untracked().is_none() {
                 internal.set(s);
@@ -880,6 +934,12 @@ pub fn VerticalSlider(props: VerticalSliderProps, cx: Scope<SliderEvent>) -> imp
         .h(move || px(props.height.get().max(80.0)))
         .rounded(move || t.length(RADIUS_FULL))
         .overflow_hidden()
+        .hit_slop(move || hit_slop(t, t.length(SLIDER_HEIGHT)))
+        .on_touch(move |ev: &TouchEvent| {
+            if ev.phase == TouchPhase::Cancel {
+                active_drag.set(false);
+            }
+        })
         .bg(move || {
             if disabled.get() {
                 t.color(SLIDER_TRACK_DISABLED)

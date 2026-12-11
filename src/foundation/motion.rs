@@ -1024,12 +1024,13 @@ struct FrameDriverState {
 /// Self-terminating per-component `next_frame()` animation ticker with zero idle overhead,
 /// superseding cancellation on rapid toggles, and disposal-safe `cleanup` cancellation on unmount.
 #[derive(Clone, Copy)]
-pub(crate) struct FrameDriver {
+pub struct FrameDriver {
     state: Stored<FrameDriverState>,
 }
 
 impl FrameDriver {
-    pub(crate) fn new() -> Self {
+    /// Creates an idle [`FrameDriver`] that automatically cancels on reactive owner cleanup.
+    pub fn new() -> Self {
         let driver = Self {
             state: stored(FrameDriverState {
                 running: false,
@@ -1045,7 +1046,7 @@ impl FrameDriver {
 
     /// Starts (or replaces) the active frame loop. `on_step(dt_sec)` returns `true` to continue
     /// or `false` once all channels have settled (immediately stopping the ticker).
-    pub(crate) fn start(self, mut on_step: impl FnMut(f32) -> bool + 'static) {
+    pub fn start(self, mut on_step: impl FnMut(f32) -> bool + 'static) {
         let Some((prev, token)) = self.state.try_with(|st| {
             let prev = st.task.take();
             st.generation = st.generation.wrapping_add(1);
@@ -1111,7 +1112,8 @@ impl FrameDriver {
         }
     }
 
-    pub(crate) fn stop(self) {
+    /// Stops any active frame loop immediately.
+    pub fn stop(self) {
         let prev = self.state.try_with(|st| {
             st.generation = st.generation.wrapping_add(1);
             st.running = false;
@@ -1122,9 +1124,15 @@ impl FrameDriver {
         }
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn is_running(self) -> bool {
+    /// Returns `true` while a `next_frame()` loop is actively running.
+    pub fn is_running(self) -> bool {
         self.state.try_with(|st| st.running).unwrap_or(false)
+    }
+}
+
+impl Default for FrameDriver {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

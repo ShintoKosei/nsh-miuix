@@ -208,6 +208,7 @@ pub fn SearchBar(props: SearchBarProps, cx: Scope<SearchBarEvent>) -> impl IntoE
                     clear_press.bind(
                         base_button()
                             .accessibility_label(Some(SharedString::from("Clear")))
+                            .hit_slop(move || crate::foundation::size::hit_slop(t, px(28.0)))
                             .on_layout(move |b: &Bounds<Points>| clear_press.record_layout(b))
                             .on_press_down(move |_: &_| clear_press.down(true))
                             .on_press_up(move |_: &_| clear_press.up())

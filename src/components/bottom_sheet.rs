@@ -4,7 +4,11 @@
 //! & narrow-screen padding, and 3-column header (`×` + centered title + optional `✓`).
 
 use nsh_base::{OpenChangeReason, dialog as base_dialog};
-use nsh_core::{TransformKind, element::animated_value, prelude::*};
+use nsh_core::{
+    TransformKind,
+    element::{PanEvent, animated_value, dismiss_keyboard},
+    prelude::*,
+};
 
 use crate::{
     components::{
@@ -116,6 +120,13 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
     let slide = MotionTokens::sheet_slide();
     let presence = Presence::with_springs(is_open, slide, slide);
 
+    // Persistent vertical drag offset (`drag_y`) and measured sheet height (`sheet_h`/`away_y`).
+    // Kept outside `when(presence.mounted)` so interrupt re-open mid-close springs `drag_y`
+    // smoothly back to `0.0` and full close resets `drag_y` to `0.0` with zero stale offset.
+    let drag_y = animated_value(0.0);
+    let away_y = animated_value(380.0);
+    let sheet_h = stored(380.0_f32);
+
     // Independent dimming backdrop (`300ms Decel` enter, `250ms Accel/Decel` exit).
     let open_memo = computed(is_open);
     let dim_alpha = animated_value(if open_memo.get_untracked() { 1.0 } else { 0.0 });
@@ -128,6 +139,13 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         }
         let target = if on { 1.0 } else { 0.0 };
         untracked(|| {
+            if on {
+                if reduce_motion() || !presence.mounted.get_untracked() {
+                    drag_y.set(0.0);
+                } else {
+                    let _ = drag_y.spring(0.0, MotionTokens::sheet_slide());
+                }
+            }
             if reduce_motion() {
                 dim_alpha.set(target);
             } else if on {
@@ -143,13 +161,28 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
         });
     });
 
+    // Reset drag offset once the exit animation fully finishes and the sheet unmounts.
+    effect(move || {
+        if !presence.mounted.get() {
+            untracked(|| drag_y.set(0.0));
+        }
+    });
+
     when(presence.mounted, move || {
         scope.provide();
         provide_text_color();
 
-        let away_y = animated_value(380.0);
+        // Clamp upward drag (`drag_y < 0`) strictly to `0.0` so pushing upward never exposes
+        // a gap beneath the bottom edge of the drawer.
+        let clamped_drag_y = drag_y.interpolate(&[0.0, 4096.0], &[0.0, 4096.0]);
         let remaining = presence.progress.interpolate(&[0.0, 1.0], &[1.0, 0.0]);
         let translate_y = away_y.mul(&remaining);
+        let total_y = translate_y.add(&clamped_drag_y);
+        let drag_dim_factor = clamped_drag_y
+            .div(&away_y)
+            .interpolate(&[0.0, 1.0], &[1.0, 0.0]);
+        let effective_dim = dim_alpha.mul(&drag_dim_factor);
+        let bottom_ime_inset = move || safe_area().bottom.0.max(keyboard_height().0);
         let handle_sx = animated_value(1.0);
         let handle_sy = animated_value(1.0);
 
@@ -162,6 +195,9 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             .test_id("bottom-sheet-panel")
             .w_full()
             .max_w(move || responsive_dialog_max_width(640.0, 0.0))
+            .max_h(move || {
+                px((window().height.0 - safe_area().top.0 - keyboard_height().0).max(180.0))
+            })
             .flex_col()
             .gap(px(12.0))
             .px(move || {
@@ -172,7 +208,14 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                 }
             })
             .pt(px(10.0))
-            .pb(move || px(f32::from(t.length(BOTTOM_SHEET_PADDING)) + safe_area().bottom.0))
+            .pb(move || {
+                let extra_bottom = if keyboard_height().0 > 0.5 {
+                    0.0
+                } else {
+                    safe_area().bottom.0
+                };
+                px(f32::from(t.length(BOTTOM_SHEET_PADDING)) + extra_bottom)
+            })
             .overflow_hidden()
             .rounded_t(move || t.length(BOTTOM_SHEET_RADIUS))
             .bg(move || {
@@ -196,7 +239,40 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                 },
             )
             .text_color(move || t.color(BOTTOM_SHEET_FOREGROUND))
-            .bind_translate_y(&translate_y)
+            .clears_keyboard(true)
+            .bind_translate_y(&total_y)
+            .pan_values(None, Some(&drag_y))
+            .pan_enabled(move || !presence.closing.get())
+            .pan_scroll_handoff(true)
+            .on_pan_start(|_: &PanEvent| dismiss_keyboard())
+            .on_pan_end(move |e: &PanEvent| {
+                if presence.closing.get_untracked() || !untracked(is_open) {
+                    return;
+                }
+                let distance = e.value_y.unwrap_or(0.0).max(0.0);
+                let h = sheet_h.get().max(1.0);
+                // Exact `BottomSheetContentLayout.kt:616-623`: 30% of min(h, 500), 150pt, or 800pt/s flick.
+                let dismiss = !e.cancelled
+                    && distance > 0.0
+                    && (distance >= h.min(500.0) * 0.30
+                        || distance >= 150.0
+                        || e.velocity_y >= 800.0);
+                if dismiss {
+                    request_close(OpenChangeReason::Swipe);
+                    // If controlled `open` declined closing, spring smoothly back to rest.
+                    if untracked(is_open) {
+                        if reduce_motion() {
+                            drag_y.set(0.0);
+                        } else {
+                            let _ = drag_y.spring(0.0, MotionTokens::sheet_slide());
+                        }
+                    }
+                } else if reduce_motion() {
+                    drag_y.set(0.0);
+                } else {
+                    let _ = drag_y.spring(0.0, MotionTokens::sheet_slide());
+                }
+            })
             .pointer_events(move || {
                 if presence.closing.get() {
                     PointerEvents::None
@@ -206,6 +282,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             })
             .on_layout(move |frame: &Bounds<Points>| {
                 if frame.size.height.0 > 1.0 {
+                    sheet_h.replace(frame.size.height.0);
                     away_y.set(frame.size.height.0);
                 }
             })
@@ -296,8 +373,9 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                             .w_full()
                             .max_h(move || {
                                 let sa = safe_area();
-                                let avail = (window().height.0 - sa.top.0 - sa.bottom.0).max(240.0);
-                                px((avail * 0.78 - 96.0).max(180.0))
+                                let avail =
+                                    (window().height.0 - sa.top.0 - bottom_ime_inset()).max(160.0);
+                                px((avail * 0.78 - 96.0).max(120.0))
                             })
                             .scrollbar(false)
                             .smooth_wheel(true)
@@ -320,13 +398,15 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                     .font_family(miuix_font_family())
                     .items_center()
                     .justify_end()
+                    .pt(move || safe_area().top)
+                    .pb(keyboard_height)
                     .child(
                         view()
                             .test_id("bottom-sheet-backdrop")
                             .absolute()
                             .inset_0()
                             .bg(move || t.color(BOTTOM_SHEET_OVERLAY))
-                            .bind_opacity(&dim_alpha)
+                            .bind_opacity(&effective_dim)
                             .pointer_events(move || {
                                 if presence.closing.get() {
                                     PointerEvents::None
@@ -336,6 +416,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                             })
                             .on_press(move || {
                                 if close_on_backdrop.get_untracked() {
+                                    dismiss_keyboard();
                                     request_close(OpenChangeReason::BackdropPress);
                                 }
                             }),

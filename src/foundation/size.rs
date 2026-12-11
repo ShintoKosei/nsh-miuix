@@ -82,3 +82,25 @@ pub fn hit_slop(t: Theme, height: Points) -> EdgeInsets {
     let slop = ((target - height) / 2.0).max(px(0.0));
     EdgeInsets::from(f32::from(slop))
 }
+
+/// Returns asymmetric touch hit slop (`[top, right, bottom, left]`) scaled by
+/// `Theme::scale_factor()` so adjacent small controls reach the 44pt minimum
+/// touch area on open sides while keeping inward expansion `<= half_gap`.
+pub fn hit_slop_edges(
+    t: Theme,
+    top: Points,
+    right: Points,
+    bottom: Points,
+    left: Points,
+) -> EdgeInsets {
+    if pointer() {
+        return EdgeInsets::default();
+    }
+    let s = t.scale_factor();
+    EdgeInsets {
+        top: px((top.0 * s).max(0.0)),
+        right: px((right.0 * s).max(0.0)),
+        bottom: px((bottom.0 * s).max(0.0)),
+        left: px((left.0 * s).max(0.0)),
+    }
+}

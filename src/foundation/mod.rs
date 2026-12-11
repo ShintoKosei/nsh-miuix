@@ -5,6 +5,7 @@
 pub mod checkmark;
 pub mod class;
 pub mod drag_pill;
+pub mod haptics;
 pub mod icon;
 pub mod motion;
 pub mod press;
@@ -18,6 +19,9 @@ pub use checkmark::{
     AnimatedCheckmark, AnimatedCheckmarkElement, AnimatedCheckmarkProps, animated_checkmark,
 };
 pub use class::Classes;
+pub use haptics::{
+    interaction_haptic_count, reset_interaction_haptic_count, trigger_interaction_haptic,
+};
 pub use icon::{
     Icon, IconElement, IconName, IconProps, IconWeight, Icons, icon, provide_icon_side,
     provide_icon_size, provide_text_color,

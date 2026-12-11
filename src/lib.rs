@@ -187,9 +187,10 @@ pub use crate::{
     foundation::{
         AnimatedCheckmark, AnimatedCheckmarkElement, AnimatedCheckmarkProps, Classes, Icon,
         IconElement, IconName, IconProps, IconWeight, Icons, Size, animated_checkmark, icon,
-        is_wide_screen, is_wide_viewport, provide_icon_side, provide_icon_size, provide_text_color,
+        interaction_haptic_count, is_wide_screen, is_wide_viewport, provide_icon_side,
+        provide_icon_size, provide_text_color, reset_interaction_haptic_count,
         responsive_dialog_max_width, responsive_icon_columns, should_expand_navigation_rail,
-        should_expand_rail_for,
+        should_expand_rail_for, trigger_interaction_haptic,
     },
     theme::{
         ScopeTokens, Theme, ThemeAppearance, ThemeScope, ThemeScopeElement, ThemeScopeProps,

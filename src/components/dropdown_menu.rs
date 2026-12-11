@@ -215,7 +215,11 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
                 })
                 .child(props.trigger.place(move |s| {
                     s.on_press(move || {
-                        set_menu_open(!is_open.get_untracked(), OpenChangeReason::TriggerPress);
+                        let next = !is_open.get_untracked();
+                        if next {
+                            crate::foundation::haptics::haptic_menu_open();
+                        }
+                        set_menu_open(next, OpenChangeReason::TriggerPress);
                     })
                 }))
         })
@@ -310,6 +314,7 @@ pub fn DropdownMenuItem(
                 if disabled.get_untracked() || untracked(dimmed) {
                     return;
                 }
+                crate::foundation::haptics::haptic_selection();
                 cx.emit(DropdownMenuItemEvent::Select);
                 if close_on_select.get_untracked()
                     && let Some(p) = popup_ctx

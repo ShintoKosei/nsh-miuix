@@ -199,6 +199,7 @@ pub fn Card(props: CardProps, cx: Scope<CardEvent>) -> impl IntoElement {
     let first_hold = stored(true);
     effect(move || {
         let held = hold_memo.get();
+        ctrl.set_held(held);
         if first_hold.get() {
             first_hold.replace(false);
             if held {
@@ -338,9 +339,19 @@ pub fn Card(props: CardProps, cx: Scope<CardEvent>) -> impl IntoElement {
             .child(indication_overlay)
     };
 
+    let tooltip_lp = use_context::<crate::components::tooltip::TooltipLongPressContext>();
     let root = if init_interactive {
         root.on_mouse_enter(move |_: &MouseEvent| ctrl.hover_enter(show_indication.get_untracked()))
             .on_mouse_leave(move |_: &MouseEvent| ctrl.hover_leave())
+            .on_touch(move |ev: &nsh_core::TouchEvent| {
+                if ev.phase == nsh_core::TouchPhase::Cancel {
+                    pressed.set(false);
+                    saw_press_down.replace(false);
+                    if !hold_down.get_untracked() {
+                        ctrl.cancel();
+                    }
+                }
+            })
             .on_press_down(move |ev: &PressEvent| {
                 if !is_interactive() {
                     return;
@@ -386,6 +397,9 @@ pub fn Card(props: CardProps, cx: Scope<CardEvent>) -> impl IntoElement {
             })
             .on_long_press(move |_: &PressEvent| {
                 if is_interactive() {
+                    if let Some(lp) = tooltip_lp {
+                        lp.fire_mobile();
+                    }
                     cx.emit(CardEvent::LongPress);
                 }
             })
