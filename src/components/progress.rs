@@ -137,10 +137,10 @@ fn track_determinate_progress(
                     (2000.0 - elapsed) / 1000.0
                 };
                 let eased = motion::eval_easing(EASE_STANDARD, raw_t).clamp(0.0, 1.0);
-                // Throttle circular canvas updates to > 0.006 delta (preserving 0/1 endpoints).
+                // Throttle circular canvas updates to > 0.014 delta (preserving 0/1 endpoints).
                 let prev = last_emitted.try_with(|v| *v).unwrap_or(-1.0);
                 let at_edge = eased <= 0.001 || eased >= 0.999;
-                if (eased - prev).abs() > 0.006 || (at_edge && (eased - prev).abs() > 0.0005) {
+                if (eased - prev).abs() > 0.014 || (at_edge && (eased - prev).abs() > 0.0005) {
                     let _ = last_emitted.try_with(|v| *v = eased);
                     display_frac.try_set(eased)
                 } else {
@@ -191,12 +191,12 @@ fn track_determinate_progress(
                     };
                     let clamped = v.clamp(0.0, 1.0);
                     let prev_emitted = last_emitted.try_with(|p| *p).unwrap_or(-1.0);
-                    if (!active || (clamped - prev_emitted).abs() > 0.006)
+                    if (!active || (clamped - prev_emitted).abs() > 0.014)
                         && !display_frac.try_set(clamped)
                     {
                         return false;
                     }
-                    if !active || (clamped - prev_emitted).abs() > 0.006 {
+                    if !active || (clamped - prev_emitted).abs() > 0.014 {
                         let _ = last_emitted.try_with(|p| *p = clamped);
                     }
                     active

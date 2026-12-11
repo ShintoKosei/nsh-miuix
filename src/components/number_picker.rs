@@ -7,7 +7,7 @@
 //!   feed into `anim_offset` with `spring(1.0, 400.0)` smooth physical settling.
 
 use nsh_base::button as base_button;
-use nsh_core::{TouchEvent, element::animated_value, prelude::*};
+use nsh_core::{PanActivation, TouchEvent, TouchPhase, element::animated_value, prelude::*};
 
 use crate::{
     components::nav_transition::HorizontalLockGuard,
@@ -141,8 +141,11 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
     // Single continuous float offset in row units (`0.0` at rest; positive = rows shifted downward).
     let anim_offset = animated_value(0.0);
     let drag_offset = stored(0.0_f32);
-    let last_y = stored(None::<f32>);
-    let last_vel = stored(0.0_f32); // rows / sec
+    let touch_start_page_y = stored(None::<f32>);
+    let grant_page_y = stored(None::<f32>);
+    let committed_steps = stored(0_i32);
+    let last_page_y = stored(None::<f32>);
+    let last_vel = stored(0.0_f32); // EMA-smoothed rows / sec
     let last_ts = stored(None::<nsh_core::time::Instant>);
 
     let current = move || {
@@ -209,7 +212,9 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
     let font_size = move || t.length(TEXT_TITLE1);
 
     let mut drum_layer = view().absolute().inset_0();
-    // 7 persistent drum rows (`-3..=3`) projected continuously from `anim_offset` on the GPU.
+    // 7 persistent drum rows (`-3..=3`) placed at their real resting layout rows while a
+    // single GPU `drum_ty` shifts all slots together (prevents stacked layout hit-boxes).
+    let drum_ty = anim_offset.mul(rh_px);
     for slot in -3_i32..=3_i32 {
         let item_val = move || {
             step_picker_value(
@@ -228,7 +233,6 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
 
         // Continuous distance from center anchor row (`d = slot + anim_offset`).
         let d = anim_offset.add(slot as f32);
-        let ty = d.mul(rh_px);
         let scale = d.interpolate(&[-2.5, 0.0, 2.5], &[0.78, 1.0, 0.78]);
         let alpha = d.interpolate(
             &[-2.5, -1.6, -0.7, 0.0, 0.7, 1.6, 2.5],
@@ -255,13 +259,13 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
             .absolute()
             .left(px(0.0))
             .right(px(0.0))
-            .top(px(rh_px * 2.0))
+            .top(move || row_height() * (slot + 2) as f32)
             .h(row_height)
             .px(px(14.0))
             .items_center()
             .justify_center()
             .style_when(move || item_val().is_none(), |s| s.hidden())
-            .bind_translate_y(&ty)
+            .bind_translate_y(&drum_ty)
             .bind_scale(&scale)
             .bind_opacity(&alpha)
             .child(
@@ -281,12 +285,20 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
     }
 
     let settle_drag = move || {
-        last_y.replace(None);
-        let mut off = drag_offset.get();
-        let vel = last_vel.get();
+        let stale = last_ts.get().is_some_and(|t0| {
+            nsh_core::time::now().saturating_duration_since(t0)
+                > std::time::Duration::from_millis(80)
+        });
+        let vel = if stale { 0.0 } else { last_vel.get() };
+        touch_start_page_y.replace(None);
+        grant_page_y.replace(None);
+        committed_steps.replace(0);
+        last_page_y.replace(None);
+        last_ts.replace(None);
         last_vel.replace(0.0);
+        let mut off = drag_offset.get();
 
-        // Apply gentle fling inertia when released with velocity (`NumberPicker.kt:199`).
+        // Apply gentle fling inertia when released with live velocity (`NumberPicker.kt:199`).
         let fling_steps = if vel.abs() > 1.8 && !reduce_motion() {
             (-vel * 0.12).round().clamp(-3.0, 3.0) as i32
         } else {
@@ -315,83 +327,137 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
         }
     };
 
+    // Anchor-based drift-free drag update using stable window coordinates (`ev.page.y.0`) so
+    // child row `translateY`/`scale` transforms never feed back into `ev.location.y` oscillation.
+    let apply_page_y = move |page_y: f32| {
+        let Some(anchor_y) = grant_page_y.get() else {
+            return;
+        };
+        const HYSTERESIS: f32 = 0.54;
+        let total_rows = (page_y - anchor_y) / rh_px;
+        let mut steps_done = committed_steps.get();
+        let mut off = total_rows + (steps_done as f32);
+
+        // Dragging upward (`total_rows < 0`) moves rows upward (`off < 0`) -> advances to higher values.
+        while off <= -HYSTERESIS {
+            let cur = untracked(current);
+            if let Some(next) = step_picker_value(
+                cur,
+                1,
+                min.get_untracked(),
+                max.get_untracked(),
+                step.get_untracked(),
+                wrap.get_untracked(),
+            ) {
+                commit_value(next);
+                steps_done += 1;
+                off = total_rows + (steps_done as f32);
+            } else {
+                off = off.max(-0.32_f32);
+                break;
+            }
+        }
+        while off >= HYSTERESIS {
+            let cur = untracked(current);
+            if let Some(next) = step_picker_value(
+                cur,
+                -1,
+                min.get_untracked(),
+                max.get_untracked(),
+                step.get_untracked(),
+                wrap.get_untracked(),
+            ) {
+                commit_value(next);
+                steps_done -= 1;
+                off = total_rows + (steps_done as f32);
+            } else {
+                off = off.min(0.32_f32);
+                break;
+            }
+        }
+        committed_steps.replace(steps_done);
+        drag_offset.replace(off);
+        anim_offset.set(off);
+    };
+
     let hlock = HorizontalLockGuard::new();
     let wheel = view()
+        .test_id("number-picker-wheel")
         .relative()
         .min_w(px(88.0))
         .h(move || row_height() * 5.0)
         .overflow_hidden()
-        .on_touch(move |ev: &TouchEvent| hlock.on_touch(ev.phase, !disabled.get_untracked()))
-        .claim_touches(TouchClaim::on_start().ask(move |req: &ClaimRequest| {
-            if !disabled.get_untracked() {
-                req.claim();
+        .on_touch(move |ev: &TouchEvent| {
+            let active = !disabled.get_untracked();
+            hlock.on_touch(ev.phase, active);
+            match ev.phase {
+                TouchPhase::Start if active && grant_page_y.get().is_none() => {
+                    if let Some(pt) = ev
+                        .points
+                        .iter()
+                        .find(|p| p.changed)
+                        .or_else(|| ev.points.first())
+                    {
+                        touch_start_page_y.replace(Some(pt.page.y.0));
+                    }
+                }
+                TouchPhase::End | TouchPhase::Cancel => {
+                    touch_start_page_y.replace(None);
+                }
+                _ => {}
             }
-        }))
+        })
+        .claim_touches(
+            TouchClaim::on_pan(
+                PanActivation::default()
+                    .active_offset_y(px(4.0))
+                    .fail_offset_x(px(18.0)),
+            )
+            .ask(move |req: &ClaimRequest| {
+                if !disabled.get_untracked() {
+                    req.claim();
+                }
+            }),
+        )
         .keep_touches(true)
         .on_responder_grant(move |ev: &ResponderEvent| {
             if disabled.get_untracked() {
                 return;
             }
             anim_offset.stop();
-            last_y.replace(Some(ev.location.y.0));
+            // `Core::grant` starts `PanGesture` at activation (`delta = 0`), so recover the
+            // true finger-down `page.y` captured on `TouchPhase::Start` to avoid eating slop.
+            let anchor_y = touch_start_page_y
+                .get()
+                .unwrap_or(ev.page.y.0 - ev.gesture.delta.y.0);
+            grant_page_y.replace(Some(anchor_y));
+            committed_steps.replace(0);
+            drag_offset.replace(0.0);
+            last_page_y.replace(Some(ev.page.y.0));
             last_ts.replace(Some(nsh_core::time::now()));
             last_vel.replace(0.0);
+            apply_page_y(ev.page.y.0);
         })
         .on_responder_move(move |ev: &ResponderEvent| {
             if disabled.get_untracked() {
                 return;
             }
-            let Some(prev) = last_y.replace(Some(ev.location.y.0)) else {
-                return;
-            };
+            let prev_y = last_page_y
+                .replace(Some(ev.page.y.0))
+                .unwrap_or(ev.page.y.0);
             let t_now = nsh_core::time::now();
             let elapsed_ms = last_ts.replace(Some(t_now)).map_or(0, |prev_t| {
                 t_now.saturating_duration_since(prev_t).as_millis() as u64
             });
-            let dt = elapsed_ms.max(8) as f32 / 1000.0;
-
-            let dy = ev.location.y.0 - prev;
-            let delta_rows = dy / rh_px;
-            last_vel.replace((delta_rows / dt).clamp(-20.0, 20.0));
-
-            // Dragging upward (`dy < 0`) moves rows upward (`off < 0`) and advances to higher values.
-            let mut off = drag_offset.get() + delta_rows;
-            while off <= -0.5_f32 {
-                let cur = untracked(current);
-                if let Some(next) = step_picker_value(
-                    cur,
-                    1,
-                    min.get_untracked(),
-                    max.get_untracked(),
-                    step.get_untracked(),
-                    wrap.get_untracked(),
-                ) {
-                    commit_value(next);
-                    off += 1.0_f32;
-                } else {
-                    off = off.max(-0.32_f32);
-                    break;
-                }
+            if elapsed_ms > 80 {
+                last_vel.replace(0.0);
+            } else {
+                let dt = elapsed_ms.max(8) as f32 / 1000.0;
+                let inst_vel = ((ev.page.y.0 - prev_y) / rh_px / dt).clamp(-20.0, 20.0);
+                let prev_vel = last_vel.get();
+                last_vel.replace(prev_vel * 0.4 + inst_vel * 0.6);
             }
-            while off >= 0.5_f32 {
-                let cur = untracked(current);
-                if let Some(next) = step_picker_value(
-                    cur,
-                    -1,
-                    min.get_untracked(),
-                    max.get_untracked(),
-                    step.get_untracked(),
-                    wrap.get_untracked(),
-                ) {
-                    commit_value(next);
-                    off -= 1.0_f32;
-                } else {
-                    off = off.min(0.32_f32);
-                    break;
-                }
-            }
-            drag_offset.replace(off);
-            anim_offset.set(off);
+            apply_page_y(ev.page.y.0);
         })
         .on_responder_release(move |_: &ResponderEvent| settle_drag())
         .on_responder_terminate(move |_: &ResponderEvent| settle_drag())

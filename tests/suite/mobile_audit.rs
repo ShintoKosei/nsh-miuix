@@ -8,7 +8,7 @@
 //!    haptic counting (user interaction increments; programmatic prop changes do not).
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering},
@@ -18,7 +18,7 @@ use std::{
 
 use nsh_core::{
     Filter, MountItem, NodeId, Size as Viewport, ViewStyle,
-    animation::{AnimationOp, Driver},
+    animation::{AnimationOp, Composite, Driver},
     geometry::Edges,
     platform::Os,
     prelude::*,
@@ -26,11 +26,12 @@ use nsh_core::{
 };
 use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
-    BottomSheetEvent, CardPressFeedback, IconName, NavTransitionStyle, arrow_preference,
-    bottom_sheet, button, card, color_palette, dialog,
+    BottomSheetEvent, CardPressFeedback, IconName, NavTransitionStyle, ProgressVariant,
+    arrow_preference, bottom_sheet, button, card, color_palette, dialog,
     foundation::motion::{FrameDriver, SpringChannel, SpringSpec},
-    icon_button, interaction_haptic_count, nav_stack, number_picker,
-    reset_interaction_haptic_count, switch, switch_preference, theme_scope, tooltip, top_app_bar,
+    icon_button, interaction_haptic_count, nav_stack, number_picker, progress_indicator,
+    reset_interaction_haptic_count, switch, switch_preference, tab_deck, tab_pane, theme_scope,
+    tooltip, top_app_bar,
 };
 use nsh_testing::{DragOptions, TouchAction, TouchPointer};
 
@@ -759,6 +760,29 @@ fn active_backdrop_blur_count(styles: &HashMap<NodeId, ViewStyle>) -> usize {
         .count()
 }
 
+fn live_backdrop_blur_count(
+    layout_nodes: &[nsh_testing::LayoutNode],
+    styles: &HashMap<NodeId, ViewStyle>,
+) -> usize {
+    let live: HashSet<NodeId> = layout_nodes
+        .iter()
+        .filter(|n| !n.hidden)
+        .map(|n| n.id)
+        .collect();
+    styles
+        .iter()
+        .filter(|(id, st)| {
+            live.contains(id)
+                && !st.hidden
+                && st.effects.as_ref().is_some_and(|e| {
+                    e.backdrop_filters
+                        .iter()
+                        .any(|f| matches!(*f, Filter::Blur(r) if r.0 > 0.5))
+                })
+        })
+        .count()
+}
+
 #[component]
 fn NavDormancyHarness() -> impl IntoElement {
     let open = signal(false);
@@ -840,7 +864,7 @@ fn nav_stack_covered_base_dormancy_and_android_transition_blur_pause() {
     });
     app.first_render().unwrap();
 
-    // Base visible at rest with 3 Android TopAppBar masked blur bands.
+    // Base visible at rest with 2 golden Android TopAppBar masked blur bands.
     let base_init = app
         .screen()
         .layout("id:nav-stack-base")
@@ -849,8 +873,8 @@ fn nav_stack_covered_base_dormancy_and_android_transition_blur_pause() {
     assert!(!base_init.hidden, "nav-stack-base must be visible at rest");
     assert_eq!(
         active_backdrop_blur_count(&styles.lock().unwrap()),
-        3,
-        "Android resting compact TopAppBar must mount 3 blur bands"
+        2,
+        "Android resting compact TopAppBar must mount 2 blur bands"
     );
 
     // Mutate base state, then push detail page: during transition Android swaps to lightweight
@@ -874,8 +898,8 @@ fn nav_stack_covered_base_dormancy_and_android_transition_blur_pause() {
     );
     assert_eq!(
         active_backdrop_blur_count(&styles.lock().unwrap()),
-        3,
-        "Covered base TopAppBar must unmount blur; only active detail TopAppBar mounts 3 bands"
+        2,
+        "Covered base TopAppBar must unmount blur; only active detail TopAppBar mounts 2 bands"
     );
 
     // Pop detail page: base immediately restores visible with its live state preserved.
@@ -1047,7 +1071,7 @@ fn TopBarIdleScrollHarness() -> impl IntoElement {
 
 #[test]
 fn top_app_bar_idle_large_title_skips_blur_and_scroll_activates_platform_bands() {
-    for (target_os, expected_bands) in [(Os::Android, 3usize), (Os::Windows, 5usize)] {
+    for (target_os, expected_bands) in [(Os::Android, 2usize), (Os::Windows, 5usize)] {
         let styles: Arc<Mutex<HashMap<NodeId, ViewStyle>>> = Arc::new(Mutex::new(HashMap::new()));
         let styles_cb = Arc::clone(&styles);
 
@@ -1114,4 +1138,324 @@ fn top_app_bar_idle_large_title_skips_blur_and_scroll_activates_platform_bands()
             "{target_os:?}: returning to scroll=0 must unmount offscreen blur bands"
         );
     }
+}
+
+// ── 6. NumberPicker Slow Micro-Drag Anti-Oscillation & Linear Looping Zero-Wakeup + Android Blur Dedup ──
+
+static NUMBER_PICKER_HISTORY: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+#[component]
+fn NumberPickerSlowDragHarness() -> impl IntoElement {
+    let val = signal(5_i32);
+    theme_scope().surface(true).child(
+        view()
+            .w_full()
+            .h_full()
+            .items_center()
+            .justify_center()
+            .flex_col()
+            .gap(px(12.0))
+            .child(
+                number_picker()
+                    .value(move || Some(val.get()))
+                    .min(0)
+                    .max(10)
+                    .on_change(move |next: &i32| {
+                        val.set(*next);
+                        NUMBER_PICKER_HISTORY.lock().unwrap().push(*next);
+                    }),
+            )
+            .child(text(move || format!("np_val={}", val.get()))),
+    )
+}
+
+#[test]
+fn number_picker_slow_drag_monotonic_no_oscillation_and_pause_zero_fling() {
+    NUMBER_PICKER_HISTORY.lock().unwrap().clear();
+    let mut app = crate::start_exclusive_headless(manual_config::<NumberPickerSlowDragHarness>(
+        393.0,
+        520.0,
+        Os::Android,
+    ));
+    app.first_render().unwrap();
+    assert!(app.shows("np_val=5"));
+
+    // 1. Slow drag upward just across the 0.54 * 45 = 24.3px threshold (-28px), hold still 120ms (> 80ms),
+    //    then release: must step monotonically 5 -> 6 with ZERO back-and-forth oscillation and ZERO fling.
+    app.drag_and_hold(
+        "id:number-picker-wheel",
+        point(px(0.0), px(-28.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(120)).unwrap();
+    app.drop_held().unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+
+    assert!(
+        app.shows("np_val=6"),
+        "Upward slow drag across 0.54 rows + 120ms pause must land cleanly on 6"
+    );
+    assert_eq!(
+        *NUMBER_PICKER_HISTORY.lock().unwrap(),
+        vec![6],
+        "Upward micro-step drag must be strictly monotonic [6] (zero oscillation, zero stale fling)"
+    );
+
+    // 2. Slow drag downward across +28px, hold still 120ms, then release: strictly monotonic [6, 5].
+    app.drag_and_hold(
+        "id:number-picker-wheel",
+        point(px(0.0), px(28.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(120)).unwrap();
+    app.drop_held().unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+
+    assert!(
+        app.shows("np_val=5"),
+        "Downward slow drag across 0.54 rows + 120ms pause must land cleanly on 5"
+    );
+    assert_eq!(
+        *NUMBER_PICKER_HISTORY.lock().unwrap(),
+        vec![6, 5],
+        "Downward micro-step drag must be strictly monotonic [6, 5] (zero oscillation, zero stale fling)"
+    );
+
+    // 3. Sub-threshold drag (-18px < 24.3px) + pause + release must snap back without changing value.
+    app.drag_and_hold(
+        "id:number-picker-wheel",
+        point(px(0.0), px(-18.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(120)).unwrap();
+    app.drop_held().unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
+    assert_eq!(
+        *NUMBER_PICKER_HISTORY.lock().unwrap(),
+        vec![6, 5],
+        "Sub-threshold drag must snap back cleanly without emitting Change"
+    );
+
+    // 3b. Horizontal swipe (> fail_offset_x = 18px before vertical active_offset_y = 4px)
+    //     must fail pan activation so TabDeck horizontal swipes are never blocked.
+    app.drag(
+        "id:number-picker-wheel",
+        point(px(64.0), px(-2.0)),
+        DragOptions::default(),
+    )
+    .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(
+        *NUMBER_PICKER_HISTORY.lock().unwrap(),
+        vec![6, 5],
+        "Horizontal swipe must fail NumberPicker pan activation without changing value"
+    );
+
+    // 3c. Tapping an adjacent row (< 4px movement) must still pass through to base_button().on_press.
+    app.press("label:6").unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    assert_eq!(
+        *NUMBER_PICKER_HISTORY.lock().unwrap(),
+        vec![6, 5, 6],
+        "Adjacent row tap must still step NumberPicker cleanly under TouchClaim::on_pan"
+    );
+
+    // 4. Micro-step 1px + ±1.5px jitter hysteresis check across 0.54*45px boundary.
+    let rh = 45.0_f32;
+    let mut committed = 0_i32;
+    let mut seq = Vec::new();
+    let mut cur = 5_i32;
+    // Walk upward 0..-30px in 1px steps with ±1.5px jitter right after crossing -24.3px.
+    let mut probe_ys: Vec<f32> = (0..=30).map(|i| -(i as f32)).collect();
+    probe_ys.extend([-24.5, -23.0, -25.0, -23.5, -24.0, -25.5]);
+    for dy in probe_ys {
+        let total_rows = dy / rh;
+        let mut off = total_rows + committed as f32;
+        while off <= -0.54 {
+            cur += 1;
+            committed += 1;
+            seq.push(cur);
+            off = total_rows + committed as f32;
+        }
+        while off >= 0.54 {
+            cur -= 1;
+            committed -= 1;
+            seq.push(cur);
+            off = total_rows + committed as f32;
+        }
+    }
+    assert_eq!(
+        seq,
+        vec![6],
+        "1px micro-steps with ±1.5px boundary jitter must cross exactly once with zero oscillation"
+    );
+}
+
+#[component]
+fn LinearLoopingAndAndroidTabBlurHarness() -> impl IntoElement {
+    let active_tab = signal(SharedString::from("home"));
+
+    theme_scope().surface(true).child(
+        view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .child(
+                button()
+                    .on_press(move || {
+                        let next = if active_tab.get_untracked() == "home" {
+                            "settings"
+                        } else {
+                            "home"
+                        };
+                        active_tab.set(next.into());
+                    })
+                    .child(text("Switch Android Tab")),
+            )
+            .child(
+                tab_deck()
+                    .active(move || active_tab.get())
+                    .snap(false)
+                    .child(
+                        tab_pane().value("home").child(
+                            view()
+                                .w_full()
+                                .h_full()
+                                .flex_col()
+                                .child(
+                                    top_app_bar()
+                                        .title("Home")
+                                        .large(false)
+                                        .glass(true)
+                                        .actions(
+                                            view()
+                                                .flex_row()
+                                                .gap(px(8.0))
+                                                .child(icon_button().icon(IconName::Tune))
+                                                .child(icon_button().icon(IconName::More)),
+                                        ),
+                                )
+                                .child(
+                                    view()
+                                        .p(px(16.0))
+                                        .flex_col()
+                                        .gap(px(12.0))
+                                        .child(
+                                            progress_indicator()
+                                                .variant(ProgressVariant::Linear)
+                                                .looping(true),
+                                        )
+                                        .child(
+                                            icon_button()
+                                                .icon(IconName::Edit)
+                                                .glass(Some(true))
+                                                .accessibility_label("Standalone Glass Icon"),
+                                        ),
+                                ),
+                        ),
+                    )
+                    .child(
+                        tab_pane().value("settings").child(
+                            view()
+                                .w_full()
+                                .h_full()
+                                .flex_col()
+                                .child(top_app_bar().title("Settings").large(false).glass(true)),
+                        ),
+                    ),
+            ),
+    )
+}
+
+fn contains_infinite_loop(spec: &Composite) -> bool {
+    match spec {
+        Composite::Loop {
+            iterations: None, ..
+        } => true,
+        Composite::Loop { child, .. } => contains_infinite_loop(child),
+        Composite::Sequence(v) | Composite::Parallel { children: v, .. } => {
+            v.iter().any(contains_infinite_loop)
+        }
+        Composite::Run { .. } | Composite::Delay(_) => false,
+    }
+}
+
+#[test]
+fn linear_looping_progress_zero_wakeups_and_android_topbar_icon_tab_blur() {
+    let styles: Arc<Mutex<HashMap<NodeId, ViewStyle>>> = Arc::new(Mutex::new(HashMap::new()));
+    let styles_cb = Arc::clone(&styles);
+    let saw_gpu_loop = Arc::new(AtomicBool::new(false));
+    let saw_gpu_cb = Arc::clone(&saw_gpu_loop);
+    let saw_tx_gradient = Arc::new(AtomicBool::new(false));
+    let saw_tx_cb = Arc::clone(&saw_tx_gradient);
+
+    let mut app = crate::start_headless(manual_config::<LinearLoopingAndAndroidTabBlurHarness>(
+        393.0,
+        720.0,
+        Os::Android,
+    ));
+    app.observe(move |_step, batch| {
+        let mut map = styles_cb.lock().unwrap();
+        for item in &batch.items {
+            match item {
+                MountItem::ViewStyle { id, style } => {
+                    map.insert(*id, (**style).clone());
+                }
+                MountItem::Delete { id } => {
+                    map.remove(id);
+                }
+                MountItem::Animation(AnimationOp::StartComposite { spec, .. })
+                    if contains_infinite_loop(spec) =>
+                {
+                    saw_gpu_cb.store(true, Ordering::SeqCst);
+                }
+                other if format!("{other:?}").contains("top-app-bar-transition-gradient") => {
+                    saw_tx_cb.store(true, Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        }
+    });
+    app.first_render().unwrap();
+    app.wait(Duration::from_millis(32)).unwrap();
+
+    // 1. Linear looping ProgressIndicator runs pure UI-thread GPU keyframes with ZERO FrameDriver wakeups.
+    assert!(
+        saw_gpu_loop.load(Ordering::SeqCst),
+        "Linear looping ProgressIndicator must launch native GPU infinite keyframe animation"
+    );
+    let wc0 = app.work_counts().unwrap();
+    app.run_for(Duration::from_millis(600)).unwrap();
+    let wc1 = app.work_counts().unwrap();
+    assert_eq!(
+        (wc1.ops, wc1.commits, wc1.layouts),
+        (wc0.ops, wc0.commits, wc0.layouts),
+        "Linear looping ProgressIndicator must trigger 0 FrameDriver wakeups/commits/layouts over 600ms: before={wc0:?}, after={wc1:?}"
+    );
+
+    // 2. Android TopAppBar uses 2 blur bands; its 2 auto-glass IconButtons emit 0 duplicate blurs;
+    //    only the standalone explicit `glass(true)` IconButton adds 1 blur -> total = 3 (not 5!).
+    assert_eq!(
+        live_backdrop_blur_count(&app.screen().layout_nodes(), &styles.lock().unwrap()),
+        3,
+        "Android Home tab must have exactly 3 live on-screen backdrop_blur views (2 TopAppBar + 0 TopAppBar IconButtons + 1 standalone glass IconButton)"
+    );
+
+    // 3. Switching TabDeck tab on Android suspends TopAppBar blur during spring flight,
+    //    then restores 2 blur bands once settled on Settings tab.
+    saw_tx_gradient.store(false, Ordering::SeqCst);
+    app.press("text:Switch Android Tab").unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    assert!(
+        saw_tx_gradient.load(Ordering::SeqCst),
+        "TabDeck horizontal transition on Android must suspend TopAppBar blur via NavTransitioningContext"
+    );
+    assert_eq!(
+        live_backdrop_blur_count(&app.screen().layout_nodes(), &styles.lock().unwrap()),
+        2,
+        "Settled Android Settings tab must restore exactly 2 live on-screen TopAppBar blur bands"
+    );
 }

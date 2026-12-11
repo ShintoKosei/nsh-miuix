@@ -1444,10 +1444,10 @@ fn non_ios_progressive_blur_uses_five_mask_linear_bands() {
                         .is_some_and(|e| !e.mask_images.is_empty())
             })
             .count();
-        let expected_bands = if target_os == Os::Android { 6 } else { 10 };
+        let expected_bands = if target_os == Os::Android { 5 } else { 10 };
         assert_eq!(
             masked_blur_bands, expected_bands,
-            "{target_os:?} must emit exactly {expected_bands} masked blur bands (Android: 3+3, Desktop/Web: 5+5), got {masked_blur_bands}"
+            "{target_os:?} must emit exactly {expected_bands} masked blur bands (Android: 2+3, Desktop/Web: 5+5), got {masked_blur_bands}"
         );
     }
 }

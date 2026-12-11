@@ -584,10 +584,11 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                     .into_element();
             }
 
-            // 3 variance-aligned `mask_linear` bands on Android; 5 bands on Web & Desktop.
+            // 2 golden variance-matched `mask_linear` bands on Android (cutting full-page
+            // Backdrop recordings in half); 5 bands on Web & Desktop.
             const BAND_OVERHANG: f32 = 10.0;
-            const ANDROID_MASK_LAYERS: [(f32, f32, f32); 3] =
-                [(5.0, 0.56, 1.00), (12.0, 0.30, 0.76), (21.0, 0.08, 0.48)];
+            const ANDROID_MASK_LAYERS: [(f32, f32, f32); 2] =
+                [(7.0, 0.48, 1.00), (20.0, 0.12, 0.56)];
             const DESKTOP_WEB_MASK_LAYERS: [(f32, f32, f32); 5] = [
                 (3.0, 0.62, 1.00),
                 (6.0, 0.46, 0.88),

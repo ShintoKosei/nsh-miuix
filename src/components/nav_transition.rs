@@ -1317,6 +1317,7 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let prev_active = stored(initial_active);
     let mounted = signal(initial_active);
     let closing = signal(false);
+    let sliding = signal(false);
     let generation = stored(0_u64);
     let tx: AnimatedValue = animated_value(0.0);
 
@@ -1324,6 +1325,7 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     // project directly!), intersecting with `NavStackBaseActive` when hosted inside `NavStack::base`.
     let nav_base_active = use_context::<NavStackBaseActive>();
     let parent_active = use_context::<PageActiveContext>();
+    let parent_nav_tx = use_context::<NavTransitioningContext>();
     let pane_active = computed(move || {
         let host_active = if let Some(base) = nav_base_active {
             base.0.get()
@@ -1332,7 +1334,16 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         };
         is_active.get() && !closing.get() && host_active
     });
+    // Merge horizontal pager drag / spring flight into `NavTransitioningContext` so Android
+    // `TopAppBar` suspends offscreen blur while two tabs are simultaneously on screen.
+    let pane_transitioning = computed(move || {
+        deck.is_some_and(|d| d.dragging.get())
+            || closing.get()
+            || sliding.get()
+            || parent_nav_tx.is_some_and(|p| p.0.get())
+    });
     provide_context(PageActiveContext(pane_active));
+    provide_context(NavTransitioningContext(pane_transitioning));
     // Gate `ScaleContext` directly on `TabPane`'s owner (zero wrapper component so JS children
     // project directly): covered/inactive panes freeze scale during Global Scale spring flight
     // and sync once upon settle.
@@ -1355,6 +1366,7 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                 if anchor == Some(my_order) {
                     generation.replace(generation.get().wrapping_add(1));
                     closing.set(false);
+                    sliding.set(false);
                     if !mounted.get_untracked() {
                         mounted.set(true);
                     }
@@ -1364,12 +1376,14 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                     let side = if my_order > a { 1.0_f32 } else { -1.0_f32 };
                     generation.replace(generation.get().wrapping_add(1));
                     closing.set(false);
+                    sliding.set(false);
                     if !mounted.get_untracked() {
                         mounted.set(true);
                     }
                     tx.set(side * w + dx);
                 } else if !is_active.get_untracked() && mounted.get_untracked() {
                     closing.set(false);
+                    sliding.set(false);
                     mounted.set(false);
                 }
             });
@@ -1387,9 +1401,26 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                 let spring = MotionTokens::tab_page();
                 if is_active.get_untracked() {
                     if reduce_motion() {
+                        sliding.set(false);
                         tx.set(0.0);
                     } else {
-                        let _ = tx.spring(0.0, spring);
+                        let token = generation.get().wrapping_add(1);
+                        generation.replace(token);
+                        sliding.set(true);
+                        let end = tx.spring(0.0, spring);
+                        let finish = move || {
+                            if generation.try_with(|v| *v) == Some(token) {
+                                let _ = sliding.try_set(false);
+                            }
+                        };
+                        let finish_spawn = finish;
+                        spawn(async move {
+                            if end.await {
+                                finish_spawn();
+                            }
+                        });
+                        let settle_ms = spring.settle_ms().clamp(200.0, 520.0) as u64;
+                        drop(set_timeout(Duration::from_millis(settle_ms + 32), finish));
                     }
                 } else if mounted.get_untracked() && !closing.get_untracked() {
                     let anchor = d.drag_anchor.get_untracked().unwrap_or(my_order);
@@ -1447,11 +1478,13 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                 } else {
                     1
                 };
-                generation.replace(generation.get().wrapping_add(1));
+                let token = generation.get().wrapping_add(1);
+                generation.replace(token);
                 let was_mounted = mounted.get_untracked();
                 if snap {
                     tx.set(0.0);
                     closing.set(false);
+                    sliding.set(false);
                     mounted.set(true);
                 } else {
                     if !was_mounted {
@@ -1459,7 +1492,22 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                         mounted.set(true);
                     }
                     closing.set(false);
-                    let _ = tx.spring(0.0, MotionTokens::tab_page());
+                    sliding.set(true);
+                    let spring = MotionTokens::tab_page();
+                    let end = tx.spring(0.0, spring);
+                    let finish = move || {
+                        if generation.try_with(|v| *v) == Some(token) {
+                            let _ = sliding.try_set(false);
+                        }
+                    };
+                    let finish_spawn = finish;
+                    spawn(async move {
+                        if end.await {
+                            finish_spawn();
+                        }
+                    });
+                    let settle_ms = spring.settle_ms().clamp(200.0, 520.0) as u64;
+                    drop(set_timeout(Duration::from_millis(settle_ms + 32), finish));
                 }
             } else if mounted.get_untracked() && !closing.get_untracked() {
                 let token = generation.get().wrapping_add(1);
@@ -1467,9 +1515,11 @@ pub fn TabPane(props: TabPaneProps, _cx: Scope<NoEvent>) -> impl IntoElement {
                 if snap {
                     tx.set(0.0);
                     closing.set(false);
+                    sliding.set(false);
                     mounted.set(false);
                     return;
                 }
+                sliding.set(false);
                 closing.set(true);
                 let target_ord = deck
                     .and_then(|d| d.order_of(d.active.get_untracked().as_str()))

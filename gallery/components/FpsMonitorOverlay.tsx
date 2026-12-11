@@ -58,6 +58,8 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
     let rafId: number | undefined;
     let lastTs = 0;
     let lastFlushTs = 0;
+    let lastAvg = 60;
+    let lastLow = 60;
     const deltas: number[] = [];
 
     const step = (ts: number) => {
@@ -95,8 +97,14 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
           1,
           Math.min(avg, Math.round(1000 / Math.max(1, slowSum / slowCount))),
         );
-        avgFps.set(avg);
-        low1Fps.set(low);
+        if (avg !== lastAvg) {
+          lastAvg = avg;
+          avgFps.set(avg);
+        }
+        if (low !== lastLow) {
+          lastLow = low;
+          low1Fps.set(low);
+        }
       }
 
       rafId = requestAnimationFrame(step);
@@ -117,7 +125,6 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
   let pointerStartY = 0;
 
   const isDark = computed(() => state.resolvedDark());
-  const labelColor = computed(() => (isDark() ? "#d1d1d6" : "#3c3c43"));
   const capsuleStyle = computed(() => ({
     position: "absolute" as const,
     left: posX(),
@@ -140,7 +147,7 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
         testID="fps-monitor-capsule"
         class="flex-row items-center gap-[6px] px-[12px] py-[5px]"
         style={capsuleStyle()}
-        accessibilityLabel={`AVG ${avgFps()} · LOW ${low1Fps()}`}
+        accessibilityLabel="FPS Monitor"
         onLayout={(e) => {
           if (e.bounds.size.width > 10) capsuleW.set(e.bounds.size.width);
           if (e.bounds.size.height > 10) capsuleH.set(e.bounds.size.height);
@@ -176,12 +183,9 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
         <Text
           testID="fps-monitor-text"
           class="text-[12px] font-semibold tabular-nums"
-          style={{ color: labelColor() }}
+          style={{ color: fpsHealthColor(avgFps()) }}
         >
-          <Text style={{ color: labelColor() }}>AVG </Text>
-          <Text style={{ color: fpsHealthColor(avgFps()) }}>{String(avgFps())}</Text>
-          <Text style={{ color: labelColor() }}> · LOW </Text>
-          <Text style={{ color: fpsHealthColor(low1Fps()) }}>{String(low1Fps())}</Text>
+          {`AVG ${avgFps()} · LOW ${low1Fps()}`}
         </Text>
       </View>
     </View>

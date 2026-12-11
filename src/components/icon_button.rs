@@ -165,8 +165,15 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
                 t.color(ICON_BUTTON_FOREGROUND)
             }
         })
-        .child(
-            // Independent frosted glass circular disc fading smoothly on scroll.
+        .child({
+            // Android `TopAppBar` auto-glass buttons already sit over the bar's progressive blur;
+            // skip duplicate per-button `Backdrop` sampling (saving 2 full-page CPU recordings/frame)
+            // while keeping translucent capsule fill, specular edge stroke, and shadow intact.
+            let skip_android_topbar_blur = move || {
+                nsh_core::element::os() == nsh_core::platform::Os::Android
+                    && topbar_ctx.is_some()
+                    && glass_prop.get().is_none()
+            };
             view()
                 .test_id("glass-icon-button-surface")
                 .absolute()
@@ -179,9 +186,18 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
                 })
                 .border(px(0.8))
                 .border_color(move || t.color(GLASS_EDGE_STROKE))
-                .backdrop_material(nsh_core::BackdropMaterial::Thin)
+                .backdrop_material(
+                    if nsh_core::element::os() == nsh_core::platform::Os::Android
+                        && topbar_ctx.is_some()
+                        && glass_prop.get_untracked().is_none()
+                    {
+                        nsh_core::BackdropMaterial::default()
+                    } else {
+                        nsh_core::BackdropMaterial::Thin
+                    },
+                )
                 .style_when(
-                    move || glass_active.get() && !t.is_dark(),
+                    move || glass_active.get() && !t.is_dark() && !skip_android_topbar_blur(),
                     |s| {
                         if nsh_core::element::os() == nsh_core::platform::Os::Ios {
                             s.backdrop_blur(px(30.0))
@@ -193,7 +209,7 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
                     },
                 )
                 .style_when(
-                    move || glass_active.get() && t.is_dark(),
+                    move || glass_active.get() && t.is_dark() && !skip_android_topbar_blur(),
                     |s| {
                         if nsh_core::element::os() == nsh_core::platform::Os::Ios {
                             s.backdrop_blur(px(30.0))
@@ -204,8 +220,8 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
                         }
                     },
                 )
-                .bind_opacity(&glass_alpha),
-        )
+                .bind_opacity(&glass_alpha)
+        })
         .child(
             view()
                 .absolute()
