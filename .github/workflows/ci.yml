@@ -208,13 +208,12 @@ jobs:
               [ -n "$bin" ] && sudo ln -sf "$bin" "/usr/local/bin/$name"
             fi
           done
-          LIBCLANG_SO="$(find /usr/lib /usr/lib/x86_64-linux-gnu -maxdepth 3 \( -name 'libclang.so*' -o -name 'libclang-*.so*' \) 2>/dev/null | head -n 1 || true)"
+          LIBCLANG_SO="$(compgen -G "/usr/lib/x86_64-linux-gnu/libclang.so*" || compgen -G "/usr/lib/x86_64-linux-gnu/libclang-[0-9]*.so*" || compgen -G "/usr/lib/llvm-*/lib/libclang.so*" || compgen -G "/usr/lib/llvm-*/lib/libclang-[0-9]*.so*" || true)"
           if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1 || [ -z "$LIBCLANG_SO" ]; then
             sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
             sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev lld
           else
-            echo "LIBCLANG_PATH=$(dirname "$LIBCLANG_SO")" >> "$GITHUB_ENV"
-            echo "Using pre-installed clang/lld/libclang: $(clang --version | head -n 1) ($LIBCLANG_SO)"
+            echo "Using pre-installed clang/lld/libclang: $(clang --version | head -n 1) ($(echo "$LIBCLANG_SO" | head -n 1))"
           fi
 
       - name: Install Rust stable
@@ -266,13 +265,12 @@ jobs:
               [ -n "$bin" ] && sudo ln -sf "$bin" "/usr/local/bin/$name"
             fi
           done
-          LIBCLANG_SO="$(find /usr/lib /usr/lib/x86_64-linux-gnu -maxdepth 3 \( -name 'libclang.so*' -o -name 'libclang-*.so*' \) 2>/dev/null | head -n 1 || true)"
+          LIBCLANG_SO="$(compgen -G "/usr/lib/x86_64-linux-gnu/libclang.so*" || compgen -G "/usr/lib/x86_64-linux-gnu/libclang-[0-9]*.so*" || compgen -G "/usr/lib/llvm-*/lib/libclang.so*" || compgen -G "/usr/lib/llvm-*/lib/libclang-[0-9]*.so*" || true)"
           if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1 || ! command -v llvm-ar >/dev/null 2>&1 || [ -z "$LIBCLANG_SO" ]; then
             sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
             sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm libclang-dev lld
           else
-            echo "LIBCLANG_PATH=$(dirname "$LIBCLANG_SO")" >> "$GITHUB_ENV"
-            echo "Using pre-installed clang/llvm/lld/libclang: $(clang --version | head -n 1) ($LIBCLANG_SO)"
+            echo "Using pre-installed clang/llvm/lld/libclang: $(clang --version | head -n 1) ($(echo "$LIBCLANG_SO" | head -n 1))"
           fi
 
       - name: Install Rust stable + wasm32 target
