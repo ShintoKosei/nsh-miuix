@@ -41,7 +41,7 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
       version: ${{ steps.resolve.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -92,7 +92,7 @@ jobs:
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
       PKG_ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -231,7 +231,7 @@ jobs:
       RPM_ARCH: ${{ matrix.rpm_arch }}
       APPIMAGE_EXTRACT_AND_RUN: "1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -315,7 +315,7 @@ jobs:
       PKG_ARCH: ${{ matrix.pkg_arch }}
       NSH_ARCH: ${{ matrix.nsh_arch }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -373,7 +373,7 @@ jobs:
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -425,7 +425,7 @@ jobs:
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -555,7 +555,7 @@ jobs:
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
@@ -616,7 +616,7 @@ jobs:
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
       - name: Checkout repository (for CHANGELOG.md & Cargo.toml)
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
