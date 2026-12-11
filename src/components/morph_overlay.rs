@@ -305,9 +305,21 @@ pub fn MorphOverlay(props: MorphOverlayProps, cx: Scope<MorphOverlayEvent>) -> i
                                 .p(px(24.0))
                                 .rounded(px(28.0))
                                 .overflow_hidden()
-                                .bg(move || t.color(GLASS_POPUP_BACKGROUND))
-                                .backdrop_blur(px(40.0))
-                                .backdrop_saturate(1.45)
+                                .bg(move || {
+                                    crate::components::blur::ios_glass_tint(
+                                        t.color(GLASS_POPUP_BACKGROUND),
+                                        0.45,
+                                    )
+                                })
+                                .backdrop_material(nsh_core::BackdropMaterial::Regular)
+                                .style_when(
+                                    || nsh_core::element::os() == nsh_core::platform::Os::Ios,
+                                    |s| s.backdrop_blur(px(30.0)),
+                                )
+                                .style_when(
+                                    || nsh_core::element::os() != nsh_core::platform::Os::Ios,
+                                    |s| s.backdrop_blur(px(40.0)).backdrop_saturate(1.45),
+                                )
                                 .border(px(1.0))
                                 .border_color(move || t.color(GLASS_EDGE_STROKE))
                                 .shadow(glass_shadow.clone())

@@ -13,9 +13,10 @@ use std::{
 };
 
 use nsh_core::{
-    Color, ResizeMode,
+    BackdropMaterial, Color, ResizeMode,
     canvas::{Drawing, LineCap, LineJoin},
-    element::{ImageSrc, Painter},
+    element::{ImageSrc, Painter, os},
+    platform::Os,
     prelude::*,
 };
 
@@ -25,10 +26,42 @@ use crate::{
         motion::{FrameDriver, PageActiveContext, SpringChannel, SpringSpec},
     },
     theme::{
-        semantic::{GLASS_FLOAT_SHADOW, GLASS_SURFACE_BACKGROUND, ON_SURFACE},
+        semantic::{GLASS_FLOAT_SHADOW, GLASS_SURFACE_BACKGROUND, ON_SURFACE, SURFACE},
         theme,
     },
 };
+
+/// Returns a visually transparent light/dark guide tint (`a ≈ 0.016`) so
+/// `nsh-platform-ios` `visual.rs:460` (`dark = a > 0 && lum < 0.5`) selects
+/// `System*MaterialDark` in dark mode and `System*MaterialLight` in light mode.
+#[inline]
+pub(crate) fn ios_transparent_guide_fill() -> AdaptiveColor {
+    AdaptiveColor::new(Hsla::from(rgba(0xffffff04)), Hsla::from(rgba(0x10101404)))
+}
+
+/// Lightens manual glass fill opacity on iOS where UIKit `SystemThinMaterial*` /
+/// `SystemMaterial*` already draws a native frosted surface, while keeping
+/// `alpha >= 0.02` with accurate light/dark RGB for `visual.rs:460` material polarity.
+#[inline]
+pub(crate) fn ios_glass_tint(base: AdaptiveColor, scale: f32) -> AdaptiveColor {
+    if os() != Os::Ios {
+        return base;
+    }
+    let scale_side = |c: Hsla, fallback: u32| -> Hsla {
+        if c.a <= 0.001 {
+            Hsla::from(rgba(fallback))
+        } else {
+            Hsla {
+                a: (c.a * scale).clamp(0.02, 1.0),
+                ..c
+            }
+        }
+    };
+    AdaptiveColor::new(
+        scale_side(base.light, 0xffffff06),
+        scale_side(base.dark, 0x18181c06),
+    )
+}
 
 static BG_EFFECT_FRAME_COUNT: AtomicU64 = AtomicU64::new(0);
 
@@ -429,7 +462,8 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
 
         match m {
             BlurMode::Texture => {
-                let base_fill = if !parsed_layers.is_empty() {
+                let is_ios = os() == Os::Ios;
+                let mut base_fill = if !parsed_layers.is_empty() {
                     AdaptiveColor::TRANSPARENT
                 } else {
                     match (tint_opt, alpha.get()) {
@@ -440,17 +474,36 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                         (None, None) => AdaptiveColor::TRANSPARENT,
                     }
                 };
-                // Boost Direct2D blur radius slightly (`1.25x`) so `R=40` matches upstream's creamy melt.
-                let d2d_r = if r_val > 0.05 { r_val * 1.25 } else { 0.0 };
+                if is_ios && base_fill.light.a <= 0.001 && base_fill.dark.a <= 0.001 {
+                    base_fill = ios_transparent_guide_fill();
+                }
+                // On iOS `UIViewPropertyAnimator` maps `radius / 30.0` (`visual.rs:337`), so
+                // `r_val >= 22.2` hits full 30pt `fractionComplete = 1.0` while `0..22` stays
+                // continuously tunable via the `TextureBlur` slider.
+                let blur_r = if is_ios {
+                    if r_val > 0.5 {
+                        (r_val * 1.35).max(12.0)
+                    } else {
+                        0.0
+                    }
+                } else if r_val > 0.05 {
+                    r_val * 1.25
+                } else {
+                    0.0
+                };
                 let mut stack = view()
+                    .test_id("blur-surface-texture")
                     .absolute()
                     .inset_0()
                     .pointer_events(PointerEvents::None)
                     .bg(base_fill)
-                    .backdrop_blur(px(d2d_r))
+                    .backdrop_blur(px(blur_r))
                     .backdrop_brightness(b_factor)
                     .backdrop_contrast(c_val)
                     .backdrop_saturate(s_val);
+                if is_ios {
+                    stack = stack.backdrop_material(BackdropMaterial::Thin);
+                }
                 for (layer_color, layer_mode) in parsed_layers {
                     let mut layer = view()
                         .absolute()
@@ -471,7 +524,7 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                 .child(noise_layer)
                 .into_element(),
             BlurMode::Progressive => {
-                const SLICES: usize = 20;
+                let is_ios = os() == Os::Ios;
                 let dir = direction.get();
                 let is_horizontal = matches!(dir, BlurDirection::Left | BlurDirection::Right);
                 let reversed = matches!(dir, BlurDirection::Bottom | BlurDirection::Right);
@@ -481,8 +534,10 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                 let src_opt = backdrop_image.get();
 
                 if let Some(src) = src_opt {
-                    // Direct bitmap progressive blur (`Image::blur_radius` uses `D2D1_BORDER_MODE_HARD`):
-                    // 0% white page bleed in `Blend Mode: None`, 0% inter-slice feedback seam!
+                    // Direct bitmap progressive blur: on iOS `<Image blur_radius>` runs CPU
+                    // stack-blur (`nsh-platform-ios/src/blur.rs`), so converge to 10 slices with
+                    // absolute positioning + `1.5px` overlap to avoid sub-pixel seams and halve CPU cost.
+                    let slices: usize = if is_ios { 10 } else { 20 };
                     let (bw, bh) = box_size.get();
                     let mut root = view()
                         .absolute()
@@ -501,42 +556,70 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                         );
 
                     let mut strip_container = view()
+                        .test_id(if is_ios {
+                            "blur-surface-ios-image-progressive"
+                        } else {
+                            "blur-surface-image-progressive"
+                        })
                         .absolute()
                         .inset_0()
                         .w_full()
                         .h_full()
                         .gap(px(0.0))
                         .pointer_events(PointerEvents::None);
-                    strip_container = if is_horizontal {
-                        strip_container.flex_row()
-                    } else {
-                        strip_container.flex_col()
-                    };
+                    if !is_ios {
+                        strip_container = if is_horizontal {
+                            strip_container.flex_row()
+                        } else {
+                            strip_container.flex_col()
+                        };
+                    }
 
-                    for i in 0..SLICES {
-                        let pos = (i as f32 + 0.5) / (SLICES as f32);
+                    for i in 0..slices {
+                        let pos = (i as f32 + 0.5) / (slices as f32);
                         let strength = progressive_strength(pos, reversed, s_frac, e_frac, exp);
                         // Upstream `BlurEffect.kt:195` smoothstep ramp for blend tint (`w²(3-2w)`).
                         let blend_w = strength * strength * (3.0 - 2.0 * strength);
                         // `Image::blur_radius` uses `sigma = r/2`; `r_val * 1.15` matches upstream `0.45`–`0.58`.
                         let slice_r = r_val * 1.15 * strength;
                         let slice_x = if is_horizontal {
-                            (i as f32 / SLICES as f32) * bw
+                            (i as f32 / slices as f32) * bw
                         } else {
                             0.0
                         };
                         let slice_y = if is_horizontal {
                             0.0
                         } else {
-                            (i as f32 / SLICES as f32) * bh
+                            (i as f32 / slices as f32) * bh
                         };
 
-                        let mut slice = view()
-                            .relative()
-                            .flex_1()
-                            .overflow_hidden()
-                            .bg(AdaptiveColor::TRANSPARENT)
-                            .pointer_events(PointerEvents::None);
+                        let mut slice = if is_ios {
+                            let s = view()
+                                .absolute()
+                                .overflow_hidden()
+                                .bg(AdaptiveColor::TRANSPARENT)
+                                .pointer_events(PointerEvents::None);
+                            if is_horizontal {
+                                let sw = bw / (slices as f32);
+                                s.top(px(0.0))
+                                    .bottom(px(0.0))
+                                    .left(px(slice_x))
+                                    .w(px(sw + 1.5))
+                            } else {
+                                let sh = bh / (slices as f32);
+                                s.left(px(0.0))
+                                    .right(px(0.0))
+                                    .top(px(slice_y))
+                                    .h(px(sh + 1.5))
+                            }
+                        } else {
+                            view()
+                                .relative()
+                                .flex_1()
+                                .overflow_hidden()
+                                .bg(AdaptiveColor::TRANSPARENT)
+                                .pointer_events(PointerEvents::None)
+                        };
 
                         if slice_r > 0.35 {
                             slice = slice.child(
@@ -602,200 +685,190 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     return root.into_element();
                 }
 
-                // Web CSS `backdrop-filter` clamps sampling to each slice's box; use 5 full-size
-                // `mask_linear` layers on Web for artifact-free 2D progressive blur.
-                if nsh_core::element::os() == nsh_core::platform::Os::Web {
-                    let base_deg = match dir {
-                        BlurDirection::Top => 180.0_f32,
-                        BlurDirection::Bottom => 0.0_f32,
-                        BlurDirection::Left => 90.0_f32,
-                        BlurDirection::Right => 270.0_f32,
-                    };
-                    let (angle_deg, lo_f, hi_f) = if e_frac >= s_frac {
-                        (base_deg, s_frac, e_frac)
-                    } else {
-                        ((base_deg + 180.0) % 360.0, 1.0 - s_frac, 1.0 - e_frac)
-                    };
-                    let span = (hi_f - lo_f).max(0.0);
-                    let inv_exp = 1.0 / exp.clamp(0.25, 3.0);
-                    let stop_at = |lvl: f32| -> f32 {
-                        let norm = (1.0 - lvl).clamp(0.0, 1.0).powf(inv_exp);
-                        (lo_f + span * norm).clamp(0.0, 1.0)
-                    };
-                    let black = Hsla::from(rgba(0x000000ff));
-                    let transparent = Hsla::from(rgba(0x00000000));
-                    // 5 variance-stacked bands whose combined peak matches `r_val` with zero hard edge.
-                    const WEB_BANDS: [(f32, f32, f32); 5] = [
-                        (0.12, 0.25, 0.00),
-                        (0.24, 0.42, 0.12),
-                        (0.38, 0.58, 0.26),
-                        (0.56, 0.74, 0.42),
-                        (0.76, 0.90, 0.58),
-                    ];
-                    let mut blur_stack = view()
-                        .test_id("blur-surface-web-progressive")
+                // iOS/iPadOS (`visual.rs:772, 863`): NEVER attach `mask_linear` (`layer.setMask`)
+                // on a `backdrop_blur` view — UIKit discards `UIVisualEffectView` backdrop sampling!
+                // Use full-strength `BackdropMaterial::Thin` + 30pt blur paired with a directional
+                // `SURFACE` / blend linear gradient overlay.
+                if is_ios {
+                    let mut ios_root = view()
+                        .test_id("blur-surface-ios-progressive")
                         .absolute()
                         .inset_0()
                         .w_full()
                         .h_full()
                         .pointer_events(PointerEvents::None);
-                    if r_val > 0.6 {
-                        for (r_frac, hold_lvl, end_lvl) in WEB_BANDS {
-                            let r = (r_val * r_frac).max(0.8);
-                            let hold_u = stop_at(hold_lvl);
-                            let end_u = stop_at(end_lvl).max(hold_u);
-                            blur_stack = blur_stack.child(
-                                view()
-                                    .absolute()
-                                    .inset_0()
-                                    .w_full()
-                                    .h_full()
-                                    .bg(AdaptiveColor::TRANSPARENT)
-                                    .pointer_events(PointerEvents::None)
-                                    .backdrop_blur(px(r))
-                                    .mask_linear(
-                                        deg(angle_deg),
-                                        [
-                                            (black, percentage(0.0)),
-                                            (black, percentage(hold_u)),
-                                            (transparent, percentage(end_u)),
-                                        ],
-                                    ),
-                            );
-                        }
+                    if r_val > 0.5 {
+                        ios_root = ios_root
+                            .bg(ios_transparent_guide_fill())
+                            .backdrop_material(BackdropMaterial::Thin)
+                            .backdrop_blur(px(30.0));
                     }
-                    let tint_stops = [
-                        (black, percentage(0.0)),
-                        (black, percentage(lo_f)),
-                        (
-                            Hsla::from(rgba(0x00000080)),
-                            percentage((lo_f + span * 0.5_f32.powf(inv_exp)).clamp(lo_f, hi_f)),
-                        ),
-                        (transparent, percentage(hi_f)),
-                    ];
-                    if !parsed_layers.is_empty() {
-                        for (lc, lm) in &parsed_layers {
-                            let mut ov = view()
-                                .absolute()
-                                .inset_0()
-                                .w_full()
-                                .h_full()
-                                .bg(*lc)
-                                .mask_linear(deg(angle_deg), tint_stops)
-                                .pointer_events(PointerEvents::None);
-                            if *lm != BlendMode::Normal {
-                                ov = ov.mix_blend_mode(*lm);
-                            }
-                            blur_stack = blur_stack.child(ov);
-                        }
+                    let (lo_f, hi_f) = if e_frac >= s_frac {
+                        (s_frac, e_frac)
+                    } else {
+                        (1.0 - s_frac, 1.0 - e_frac)
+                    };
+                    let mid_f = (lo_f + (hi_f - lo_f) * 0.5).clamp(0.0, 1.0);
+                    let grad_color = if let Some((lc, _)) = parsed_layers.first() {
+                        *lc
                     } else if let Some(c) = tint_opt {
-                        blur_stack = blur_stack.child(
-                            view()
-                                .absolute()
-                                .inset_0()
-                                .w_full()
-                                .h_full()
-                                .bg(c)
-                                .mask_linear(deg(angle_deg), tint_stops)
-                                .pointer_events(PointerEvents::None),
-                        );
-                    }
-                    return view()
+                        c
+                    } else {
+                        t.color(SURFACE).opacity(0.62)
+                    };
+                    let effective_dir = if e_frac >= s_frac {
+                        dir
+                    } else {
+                        match dir {
+                            BlurDirection::Top => BlurDirection::Bottom,
+                            BlurDirection::Bottom => BlurDirection::Top,
+                            BlurDirection::Left => BlurDirection::Right,
+                            BlurDirection::Right => BlurDirection::Left,
+                        }
+                    };
+                    let mut veil = view()
                         .absolute()
                         .inset_0()
                         .w_full()
                         .h_full()
-                        .pointer_events(PointerEvents::None)
-                        .child(blur_stack)
-                        .child(noise_layer)
-                        .into_element();
+                        .pointer_events(PointerEvents::None);
+                    veil = match effective_dir {
+                        BlurDirection::Top => veil.bg_linear_to_b(),
+                        BlurDirection::Bottom => veil.bg_linear_to_t(),
+                        BlurDirection::Left => veil.bg_linear_to_r(),
+                        BlurDirection::Right => veil.bg_linear_to_l(),
+                    };
+                    veil = veil
+                        .gradient_from(grad_color)
+                        .gradient_via(grad_color.opacity(0.45))
+                        .gradient_via_position(percentage(mid_f))
+                        .gradient_to(AdaptiveColor::TRANSPARENT)
+                        .gradient_to_position(percentage(hi_f.max(0.05)));
+                    return ios_root.child(veil).child(noise_layer).into_element();
                 }
 
-                // Generic backdrop progressive blur (e.g. arbitrary underlying children):
-                // paint slices in weakest-to-strongest order to prevent cascading re-blur seams.
-                let (bw, bh) = box_size.get();
-                let mut indices: Vec<(usize, f32)> = (0..SLICES)
-                    .map(|i| {
-                        let pos = (i as f32 + 0.5) / (SLICES as f32);
-                        (i, progressive_strength(pos, reversed, s_frac, e_frac, exp))
-                    })
-                    .collect();
-                indices.sort_by(|a, b| a.1.total_cmp(&b.1));
-
+                // All non-iOS platforms (Web, Android, Windows, Linux, macOS) natively support
+                // `mask_linear`: stack 5 full-size masked `backdrop_blur` bands (0 narrow slices,
+                // 0 horizontal streaks) with `BAND_OVERHANG = 10px` on the blur fade edge.
+                const BAND_OVERHANG: f32 = 10.0;
+                let base_deg = match dir {
+                    BlurDirection::Top => 180.0_f32,
+                    BlurDirection::Bottom => 0.0_f32,
+                    BlurDirection::Left => 90.0_f32,
+                    BlurDirection::Right => 270.0_f32,
+                };
+                let (angle_deg, lo_f, hi_f) = if e_frac >= s_frac {
+                    (base_deg, s_frac, e_frac)
+                } else {
+                    ((base_deg + 180.0) % 360.0, 1.0 - s_frac, 1.0 - e_frac)
+                };
+                let span = (hi_f - lo_f).max(0.0);
+                let inv_exp = 1.0 / exp.clamp(0.25, 3.0);
+                let stop_at = |lvl: f32| -> f32 {
+                    let norm = (1.0 - lvl).clamp(0.0, 1.0).powf(inv_exp);
+                    (lo_f + span * norm).clamp(0.0, 1.0)
+                };
+                let black = Hsla::from(rgba(0x000000ff));
+                let transparent = Hsla::from(rgba(0x00000000));
+                // 5 variance-stacked bands whose combined peak matches `r_val` with zero hard edge.
+                const MASK_BANDS: [(f32, f32, f32); 5] = [
+                    (0.12, 0.25, 0.00),
+                    (0.24, 0.42, 0.12),
+                    (0.38, 0.58, 0.26),
+                    (0.56, 0.74, 0.42),
+                    (0.76, 0.90, 0.58),
+                ];
                 let mut blur_stack = view()
+                    .test_id("blur-surface-progressive-mask")
                     .absolute()
                     .inset_0()
                     .w_full()
                     .h_full()
                     .pointer_events(PointerEvents::None);
-
-                for (i, strength) in indices {
-                    let blend_w = strength * strength * (3.0 - 2.0 * strength);
-                    let r = r_val * strength;
-                    if r <= 0.6 && parsed_layers.is_empty() && tint_opt.is_none() {
-                        continue;
-                    }
-                    let mut slice = view()
-                        .absolute()
-                        .bg(AdaptiveColor::TRANSPARENT)
-                        .pointer_events(PointerEvents::None);
-                    if is_horizontal {
-                        let sw = bw / (SLICES as f32);
-                        slice = slice
-                            .top(px(0.0))
-                            .bottom(px(0.0))
-                            .left(px(i as f32 * sw))
-                            .w(px(sw + 0.5));
-                    } else {
-                        let sh = bh / (SLICES as f32);
-                        slice = slice
-                            .left(px(0.0))
-                            .right(px(0.0))
-                            .top(px(i as f32 * sh))
-                            .h(px(sh + 0.5));
-                    }
-                    if r > 0.6 {
-                        slice = slice.backdrop_blur(px(r));
-                    }
-                    if !parsed_layers.is_empty() && blend_w > 0.004 {
-                        for (lc, lm) in &parsed_layers {
-                            let scaled = AdaptiveColor::new(
-                                Hsla {
-                                    a: lc.light.a * blend_w,
-                                    ..lc.light
-                                },
-                                Hsla {
-                                    a: lc.dark.a * blend_w,
-                                    ..lc.dark
-                                },
+                if r_val > 0.6 {
+                    let (bw, bh) = box_size.get();
+                    let axis_len = if is_horizontal { bw } else { bh }.max(40.0);
+                    let content_scale = axis_len / (axis_len + BAND_OVERHANG);
+                    for (r_frac, hold_lvl, end_lvl) in MASK_BANDS {
+                        let r = (r_val * r_frac).max(0.8);
+                        let hold_u = (stop_at(hold_lvl) * content_scale).clamp(0.0, 1.0);
+                        let end_u = (stop_at(end_lvl) * content_scale)
+                            .max(hold_u)
+                            .clamp(0.0, 1.0);
+                        let mut band = view()
+                            .absolute()
+                            .bg(AdaptiveColor::TRANSPARENT)
+                            .pointer_events(PointerEvents::None)
+                            .backdrop_blur(px(r))
+                            .mask_linear(
+                                deg(angle_deg),
+                                [
+                                    (black, percentage(0.0)),
+                                    (black, percentage(hold_u)),
+                                    (transparent, percentage(end_u)),
+                                ],
                             );
-                            let mut ov = view()
-                                .absolute()
-                                .inset_0()
-                                .bg(scaled)
-                                .pointer_events(PointerEvents::None);
-                            if *lm != BlendMode::Normal {
-                                ov = ov.mix_blend_mode(*lm);
-                            }
-                            slice = slice.child(ov);
-                        }
-                    } else if let Some(c) = tint_opt
-                        && blend_w > 0.004
-                    {
-                        slice = slice.bg(AdaptiveColor::new(
-                            Hsla {
-                                a: c.light.a * blend_w,
-                                ..c.light
-                            },
-                            Hsla {
-                                a: c.dark.a * blend_w,
-                                ..c.dark
-                            },
-                        ));
+                        band = match angle_deg as i32 {
+                            180 => band
+                                .top(px(0.0))
+                                .left(px(0.0))
+                                .right(px(0.0))
+                                .bottom(px(-BAND_OVERHANG)),
+                            0 => band
+                                .top(px(-BAND_OVERHANG))
+                                .left(px(0.0))
+                                .right(px(0.0))
+                                .bottom(px(0.0)),
+                            90 => band
+                                .top(px(0.0))
+                                .bottom(px(0.0))
+                                .left(px(0.0))
+                                .right(px(-BAND_OVERHANG)),
+                            _ => band
+                                .top(px(0.0))
+                                .bottom(px(0.0))
+                                .left(px(-BAND_OVERHANG))
+                                .right(px(0.0)),
+                        };
+                        blur_stack = blur_stack.child(band);
                     }
-                    blur_stack = blur_stack.child(slice);
                 }
-
+                let tint_stops = [
+                    (black, percentage(0.0)),
+                    (black, percentage(lo_f)),
+                    (
+                        Hsla::from(rgba(0x00000080)),
+                        percentage((lo_f + span * 0.5_f32.powf(inv_exp)).clamp(lo_f, hi_f)),
+                    ),
+                    (transparent, percentage(hi_f)),
+                ];
+                if !parsed_layers.is_empty() {
+                    for (lc, lm) in &parsed_layers {
+                        let mut ov = view()
+                            .absolute()
+                            .inset_0()
+                            .w_full()
+                            .h_full()
+                            .bg(*lc)
+                            .mask_linear(deg(angle_deg), tint_stops)
+                            .pointer_events(PointerEvents::None);
+                        if *lm != BlendMode::Normal {
+                            ov = ov.mix_blend_mode(*lm);
+                        }
+                        blur_stack = blur_stack.child(ov);
+                    }
+                } else if let Some(c) = tint_opt {
+                    blur_stack = blur_stack.child(
+                        view()
+                            .absolute()
+                            .inset_0()
+                            .w_full()
+                            .h_full()
+                            .bg(c)
+                            .mask_linear(deg(angle_deg), tint_stops)
+                            .pointer_events(PointerEvents::None),
+                    );
+                }
                 view()
                     .absolute()
                     .inset_0()
@@ -807,6 +880,30 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
                     .into_element()
             }
         }
+    });
+
+    // On iOS `UIView` has no `Filter::Blur`, so overlay a transparent `UltraThin` backdrop blur
+    // above `props.children` in `BlurMode::Foreground` when `blurRadius > 0.5`.
+    let ios_foreground_blur_overlay = dynamic(move || {
+        if os() != Os::Ios || mode.get() != BlurMode::Foreground {
+            return None;
+        }
+        let r_val = blur_radius.get().clamp(0.0, 100.0);
+        if r_val <= 0.5 {
+            return None;
+        }
+        Some(
+            view()
+                .test_id("blur-surface-ios-foreground-blur")
+                .absolute()
+                .inset_0()
+                .w_full()
+                .h_full()
+                .pointer_events(PointerEvents::None)
+                .bg(ios_transparent_guide_fill())
+                .backdrop_material(BackdropMaterial::UltraThin)
+                .backdrop_blur(px((r_val * 0.6).clamp(1.5, 30.0))),
+        )
     });
 
     // Exact `ForegroundBlur.kt`: primary foreground glyphs stay razor-sharp even at `Blur Radius = 100`.
@@ -849,6 +946,7 @@ pub fn BlurSurface(props: BlurSurfaceProps, _cx: Scope<NoEvent>) -> impl IntoEle
         .text_color(move || t.color(ON_SURFACE))
         .child(mode_layer)
         .child(props.children)
+        .child(ios_foreground_blur_overlay)
         .child(edge_bevel_overlay)
 }
 
@@ -1135,7 +1233,7 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
         move |v: BgEffectVariant, t_s: f32, stage_val: f32, dynamic_on: bool, dark_now: bool| {
             let (w, h) = size_sig.get();
             let active_p = select_aurora_preset(v, dark_now, w < 600.0);
-            let diam = (w.max(h) * 1.18).clamp(300.0, 1480.0);
+            let diam = (w.max(h) * 1.42).clamp(380.0, 1760.0);
             if (blob_diam.get_untracked() - diam).abs() > 1.0 {
                 blob_diam.set(diam);
             }
@@ -1248,12 +1346,16 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
         .left(px(-96.0))
         .right(px(-96.0))
         .bg(base_bg)
-        .blur(px(64.0))
         .pointer_events(PointerEvents::None);
+    if os() != Os::Ios {
+        aurora_stage = aurora_stage.blur(px(64.0));
+    }
 
     for i in 0..4 {
         let pos_sig = blob_pos[i];
         let col_sig = blob_col[i];
+        // No `.rounded_full()` clip: radial gradient stops reach 0.0 at 68% (< 1/sqrt(2) ≈ 70.7%),
+        // guaranteeing zero circular or rectangular hard edge even without `Filter::Blur` on iOS.
         aurora_stage = aurora_stage.child(
             view()
                 .test_id(BLOB_IDS[i])
@@ -1272,12 +1374,12 @@ pub fn BgEffectSurface(props: BgEffectSurfaceProps, _cx: Scope<NoEvent>) -> impl
                     let d = blob_diam.get();
                     px(96.0 + ay * h - d * 0.5)
                 })
-                .rounded_full()
                 .bg_radial()
                 .gradient_from(move || col_sig.get())
-                .gradient_via(move || col_sig.get().opacity(0.45))
-                .gradient_via_position(percentage(0.50))
+                .gradient_via(move || col_sig.get().opacity(0.36))
+                .gradient_via_position(percentage(0.34))
                 .gradient_to(AdaptiveColor::TRANSPARENT)
+                .gradient_to_position(percentage(0.68))
                 .pointer_events(PointerEvents::None),
         );
     }

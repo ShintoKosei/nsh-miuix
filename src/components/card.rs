@@ -220,7 +220,9 @@ pub fn Card(props: CardProps, cx: Scope<CardEvent>) -> impl IntoElement {
         CardVariant::Default => t.color(CARD_BACKGROUND),
         CardVariant::Primary => t.color(CARD_PRIMARY_BACKGROUND),
         CardVariant::Secondary => t.color(CARD_SECONDARY_BACKGROUND),
-        CardVariant::Glass => t.color(GLASS_SURFACE_BACKGROUND),
+        CardVariant::Glass => {
+            crate::components::blur::ios_glass_tint(t.color(GLASS_SURFACE_BACKGROUND), 0.35)
+        }
     };
     let card_fg = move || match props.variant.get() {
         CardVariant::Default | CardVariant::Glass => t.color(CARD_TEXT),
@@ -316,11 +318,16 @@ pub fn Card(props: CardProps, cx: Scope<CardEvent>) -> impl IntoElement {
                 }
             })
             .bg(card_fill)
+            .backdrop_material(nsh_core::BackdropMaterial::Thin)
             .style_when(
                 move || props.variant.get() == CardVariant::Glass,
                 move |s| {
-                    s.backdrop_blur(px(22.0))
-                        .border(px(1.0))
+                    let s = if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                        s.backdrop_blur(px(30.0))
+                    } else {
+                        s.backdrop_blur(px(22.0))
+                    };
+                    s.border(px(1.0))
                         .border_color(move || t.color(GLASS_EDGE_STROKE))
                 },
             )

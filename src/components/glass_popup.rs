@@ -1184,17 +1184,27 @@ impl GlassPopupController {
                                                 })
                                             })
                                             .bg(move || {
-                                                t.color(if t.is_os4() {
-                                                    GLASS_POPUP_BACKGROUND
+                                                if t.is_os4() {
+                                                    crate::components::blur::ios_glass_tint(
+                                                        t.color(GLASS_POPUP_BACKGROUND),
+                                                        0.45,
+                                                    )
                                                 } else {
-                                                    SURFACE_CONTAINER
-                                                })
+                                                    t.color(SURFACE_CONTAINER)
+                                                }
                                             })
+                                            .backdrop_material(nsh_core::BackdropMaterial::Regular)
                                             .style_when(
                                                 move || t.is_os4(),
                                                 |s| {
-                                                    s.backdrop_blur(px(52.0))
-                                                        .backdrop_saturate(1.45)
+                                                    if nsh_core::element::os()
+                                                        == nsh_core::platform::Os::Ios
+                                                    {
+                                                        s.backdrop_blur(px(30.0))
+                                                    } else {
+                                                        s.backdrop_blur(px(52.0))
+                                                            .backdrop_saturate(1.45)
+                                                    }
                                                 },
                                             ),
                                     )

@@ -468,10 +468,39 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 }))
         }));
 
-    // Decoupled progressive blur (`ProgressiveBlur.kt` `curve = 0.6` + `GlassTopAppBar.kt:529-538`):
-    // 1. Bottom stack: 16 zero-gap, zero-overlap pure-transparent slices attenuating ONLY `backdrop_blur`
-    //    radius from 28px -> 0px (`max_r * (1 - raw^0.6)`), with zero tint per slice.
-    // 2. Top layer: ONE single continuous vertical linear surface gradient (`0.60 -> 0.34 @ 48% -> 0.0`).
+    // Smooth scroll-reactive glass fade on iOS: hides foggy veil over resting large-title top
+    // background at scroll=0, then smoothly reveals full 30pt ThinMaterial blur once scrolled.
+    let ios_blur_visible = computed(move || {
+        !effective_large() || is_scrolled_memo.get() || settled_collapse.get() > 0.02
+    });
+    let ios_blur_alpha = animated_value(if ios_blur_visible.get_untracked() {
+        1.0
+    } else {
+        0.0
+    });
+    let first_ios_blur = stored(true);
+    effect(move || {
+        let show = ios_blur_visible.get();
+        if first_ios_blur.get() {
+            first_ios_blur.replace(false);
+            return;
+        }
+        let target = if show { 1.0 } else { 0.0 };
+        untracked(|| {
+            if reduce_motion() {
+                ios_blur_alpha.set(target);
+            } else {
+                let _ = ios_blur_alpha.timing(target, 180.0, Easing::EaseOut);
+            }
+        });
+    });
+
+    // Platform-split progressive blur (`GlassTopAppBar.kt` + `nsh-platform-ios/src/visual.rs`):
+    // - iOS/iPadOS (`os() == Os::Ios`): single unmasked full-size 30pt `BackdropMaterial::Thin`
+    //   (no `mask_linear`, no 16 narrow slices) + light/dark guide tint + soft `SURFACE` gradient,
+    //   faded smoothly via `ios_blur_alpha` when scrolled or compact.
+    // - All other platforms (Web, Android, Windows, Linux, macOS): 5 full-size `mask_linear`
+    //   layers with `BandOverhang = 10px` and `safe_area().top` status-bar proportion compensation.
     let blur_underlay = dynamic(move || {
         if chromeless.get() {
             return view()
@@ -483,71 +512,95 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         let glass = is_glass();
         let enable_blur = progressive_blur.get();
         if glass && enable_blur {
-            let blur_stack = if nsh_core::element::os() == nsh_core::platform::Os::Web {
-                // Web CSS `backdrop-filter` clamps sampling to each element's box, so narrow slices
-                // degenerate into 1D horizontal streaks. Stack 5 full-height `mask_linear` layers
-                // for true 2D progressive Gaussian blur (~28px peak, exact zero at bottom edge).
-                let black = Hsla::from(rgba(0x000000ff));
-                let transparent = Hsla::from(rgba(0x00000000));
-                const WEB_LAYERS: [(f32, f32, f32); 5] = [
-                    (3.0, 0.62, 1.00),
-                    (6.0, 0.46, 0.88),
-                    (10.0, 0.30, 0.74),
-                    (15.0, 0.16, 0.58),
-                    (21.0, 0.06, 0.42),
-                ];
-                let mut stack = view()
-                    .test_id("top-app-bar-web-blur")
+            if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                return view()
+                    .test_id("top-app-bar-ios-blur")
                     .absolute()
                     .inset_0()
                     .w_full()
-                    .pointer_events(PointerEvents::None);
-                for (radius, hold, fade_end) in WEB_LAYERS {
-                    stack = stack.child(
+                    .pointer_events(PointerEvents::None)
+                    .bind_opacity(&ios_blur_alpha)
+                    .child(
+                        view()
+                            .test_id("top-app-bar-ios-blur-layer")
+                            .absolute()
+                            .inset_0()
+                            .w_full()
+                            .pointer_events(PointerEvents::None)
+                            .bg(move || {
+                                if t.is_dark() {
+                                    AdaptiveColor::from(rgba(0x12121638))
+                                } else {
+                                    AdaptiveColor::from(rgba(0xf7f7f72e))
+                                }
+                            })
+                            .backdrop_material(nsh_core::BackdropMaterial::Thin)
+                            .backdrop_blur(px(30.0)),
+                    )
+                    .child(
                         view()
                             .absolute()
                             .inset_0()
                             .w_full()
-                            .bg(AdaptiveColor::TRANSPARENT)
                             .pointer_events(PointerEvents::None)
-                            .backdrop_blur(px(radius))
-                            .mask_linear(
-                                deg(180.0),
-                                [
-                                    (black, percentage(0.0)),
-                                    (black, percentage(hold)),
-                                    (transparent, percentage(fade_end)),
-                                ],
-                            ),
-                    );
-                }
-                stack
-            } else {
-                // GPUI / native does not draw `mask_linear`; keep the zero-gap 16-slice stack.
-                const SLICES: usize = 16;
-                const MAX_R: f32 = 28.0;
-                let mut stack = view()
-                    .absolute()
-                    .inset_0()
-                    .w_full()
-                    .flex_col()
-                    .gap(px(0.0))
-                    .pointer_events(PointerEvents::None);
-                for i in 0..SLICES {
-                    let mut slice = view()
-                        .flex_1()
+                            .bg_linear_to_b()
+                            .gradient_from(move || t.color(SURFACE).opacity(0.55))
+                            .gradient_via(move || t.color(SURFACE).opacity(0.28))
+                            .gradient_via_position(percentage(0.48))
+                            .gradient_to(move || t.color(SURFACE).opacity(0.05)),
+                    )
+                    .into_element();
+            }
+
+            // Unified 5-layer `mask_linear` progressive blur across Web, Android, Windows, Linux, macOS.
+            const BAND_OVERHANG: f32 = 10.0;
+            const MASK_LAYERS: [(f32, f32, f32); 5] = [
+                (3.0, 0.62, 1.00),
+                (6.0, 0.46, 0.88),
+                (10.0, 0.30, 0.74),
+                (15.0, 0.16, 0.58),
+                (21.0, 0.06, 0.42),
+            ];
+            let black = Hsla::from(rgba(0x000000ff));
+            let transparent = Hsla::from(rgba(0x00000000));
+            let sa_top = safe_area().top.0.max(0.0);
+            let ref_h = (if effective_large() { 104.0 } else { 56.0 }) + sa_top;
+            let total_h = ref_h + BAND_OVERHANG;
+            let sa_frac = (sa_top / total_h).clamp(0.0, 0.55);
+            let content_end = (ref_h / total_h).clamp(0.75, 1.0);
+            let map_stop =
+                |u: f32| -> f32 { (sa_frac + (content_end - sa_frac) * u).clamp(0.0, 1.0) };
+
+            let mut blur_stack = view()
+                .test_id("top-app-bar-progressive-blur")
+                .absolute()
+                .inset_0()
+                .w_full()
+                .pointer_events(PointerEvents::None);
+            for (radius, hold, fade_end) in MASK_LAYERS {
+                let h_stop = map_stop(hold);
+                let f_stop = map_stop(fade_end).max(h_stop);
+                blur_stack = blur_stack.child(
+                    view()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .bottom(px(-BAND_OVERHANG))
                         .w_full()
                         .bg(AdaptiveColor::TRANSPARENT)
-                        .pointer_events(PointerEvents::None);
-                    if i < SLICES - 1 {
-                        let raw = (i as f32 + 0.5) / ((SLICES - 1) as f32);
-                        let r = (MAX_R * (1.0 - raw.powf(0.6))).max(0.8);
-                        slice = slice.backdrop_blur(px(r));
-                    }
-                    stack = stack.child(slice);
-                }
-                stack
-            };
+                        .pointer_events(PointerEvents::None)
+                        .backdrop_blur(px(radius))
+                        .mask_linear(
+                            deg(180.0),
+                            [
+                                (black, percentage(0.0)),
+                                (black, percentage(h_stop)),
+                                (transparent, percentage(f_stop)),
+                            ],
+                        ),
+                );
+            }
             view()
                 .absolute()
                 .inset_0()

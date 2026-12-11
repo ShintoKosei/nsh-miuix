@@ -204,7 +204,10 @@ pub fn NavigationRail(props: NavigationRailProps, _cx: Scope<NoEvent>) -> impl I
         .overflow_hidden()
         .bg(move || {
             if is_glass_rail() {
-                t.color(SURFACE_CONTAINER).opacity(0.84)
+                crate::components::blur::ios_glass_tint(
+                    t.color(SURFACE_CONTAINER).opacity(0.84),
+                    0.35,
+                )
             } else {
                 // Exact `NavigationRail.kt:209`: docked Original rail sits on `surface`.
                 t.color(SURFACE)
@@ -217,10 +220,14 @@ pub fn NavigationRail(props: NavigationRailProps, _cx: Scope<NoEvent>) -> impl I
                 px(0.0)
             }
         })
+        .backdrop_material(nsh_core::BackdropMaterial::Thin)
         .style_when(is_glass_rail, move |s| {
-            s.backdrop_blur(px(28.0))
-                .backdrop_saturate(1.35)
-                .border(px(1.0))
+            let s = if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                s.backdrop_blur(px(30.0))
+            } else {
+                s.backdrop_blur(px(28.0)).backdrop_saturate(1.35)
+            };
+            s.border(px(1.0))
                 .border_color(move || t.color(GLASS_EDGE_STROKE))
                 .shadow(rail_shadow.clone())
         })
@@ -425,23 +432,34 @@ pub fn TopNavigationCapsule(
         .gap(px(3.0))
         .rounded(move || t.length(RADIUS_FULL))
         .overflow_hidden()
-        .bg(move || t.color(GLASS_NAV_BAR_BACKGROUND))
+        .bg(move || {
+            crate::components::blur::ios_glass_tint(t.color(GLASS_NAV_BAR_BACKGROUND), 0.35)
+        })
+        .backdrop_material(nsh_core::BackdropMaterial::Thin)
         .style_when(
             move || !t.is_dark(),
             move |s| {
-                s.backdrop_blur(px(20.0))
-                    .backdrop_saturate(1.80)
-                    .backdrop_brightness(1.05)
-                    .shadow(capsule_shadow_light.clone())
+                let s = if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                    s.backdrop_blur(px(30.0))
+                } else {
+                    s.backdrop_blur(px(20.0))
+                        .backdrop_saturate(1.80)
+                        .backdrop_brightness(1.05)
+                };
+                s.shadow(capsule_shadow_light.clone())
             },
         )
         .style_when(
             move || t.is_dark(),
             move |s| {
-                s.backdrop_blur(px(20.0))
-                    .backdrop_saturate(1.60)
-                    .backdrop_brightness(0.96)
-                    .shadow(capsule_shadow_dark.clone())
+                let s = if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                    s.backdrop_blur(px(30.0))
+                } else {
+                    s.backdrop_blur(px(20.0))
+                        .backdrop_saturate(1.60)
+                        .backdrop_brightness(0.96)
+                };
+                s.shadow(capsule_shadow_dark.clone())
             },
         )
         .pointer_events(PointerEvents::Auto)
@@ -2078,37 +2096,51 @@ pub fn GlassNavigationRail(
                     .origin_top()
                     .bind_scale(&vis_scale)
                     .bind_opacity(&vis_alpha)
-                    .bg(move || t.color(GLASS_NAV_BAR_BACKGROUND))
+                    .bg(move || {
+                        crate::components::blur::ios_glass_tint(
+                            t.color(GLASS_NAV_BAR_BACKGROUND),
+                            0.35,
+                        )
+                    })
+                    .backdrop_material(nsh_core::BackdropMaterial::Thin)
                     .style_when(
                         move || !t.is_dark(),
                         |s| {
-                            s.backdrop_blur(px(20.0))
-                                .backdrop_saturate(1.80)
-                                .backdrop_brightness(1.05)
-                                .shadow(vec![BoxShadow {
-                                    offset_x: px(0.0),
-                                    offset_y: px(0.0),
-                                    blur: px(24.0),
-                                    spread: px(0.0),
-                                    color: rgba(0x0000000d).into(),
-                                    inset: false,
-                                }])
+                            let s = if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                                s.backdrop_blur(px(30.0))
+                            } else {
+                                s.backdrop_blur(px(20.0))
+                                    .backdrop_saturate(1.80)
+                                    .backdrop_brightness(1.05)
+                            };
+                            s.shadow(vec![BoxShadow {
+                                offset_x: px(0.0),
+                                offset_y: px(0.0),
+                                blur: px(24.0),
+                                spread: px(0.0),
+                                color: rgba(0x0000000d).into(),
+                                inset: false,
+                            }])
                         },
                     )
                     .style_when(
                         move || t.is_dark(),
                         |s| {
-                            s.backdrop_blur(px(20.0))
-                                .backdrop_saturate(1.60)
-                                .backdrop_brightness(0.96)
-                                .shadow(vec![BoxShadow {
-                                    offset_x: px(0.0),
-                                    offset_y: px(0.0),
-                                    blur: px(24.0),
-                                    spread: px(0.0),
-                                    color: rgba(0x00000038).into(),
-                                    inset: false,
-                                }])
+                            let s = if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                                s.backdrop_blur(px(30.0))
+                            } else {
+                                s.backdrop_blur(px(20.0))
+                                    .backdrop_saturate(1.60)
+                                    .backdrop_brightness(0.96)
+                            };
+                            s.shadow(vec![BoxShadow {
+                                offset_x: px(0.0),
+                                offset_y: px(0.0),
+                                blur: px(24.0),
+                                spread: px(0.0),
+                                color: rgba(0x00000038).into(),
+                                inset: false,
+                            }])
                         },
                     )
                     .pointer_events(move || {

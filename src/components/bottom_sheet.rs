@@ -177,17 +177,21 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             .rounded_t(move || t.length(BOTTOM_SHEET_RADIUS))
             .bg(move || {
                 if t.is_os4() {
-                    t.color(DIALOG_GLASS_BACKGROUND)
+                    crate::components::blur::ios_glass_tint(t.color(DIALOG_GLASS_BACKGROUND), 0.45)
                 } else {
                     t.color(BOTTOM_SHEET_BACKGROUND)
                 }
             })
+            .backdrop_material(nsh_core::BackdropMaterial::Regular)
             .style_when(
                 move || t.is_os4(),
                 move |s| {
-                    s.backdrop_blur(px(48.0))
-                        .backdrop_saturate(1.35)
-                        .border_t(px(1.0))
+                    let s = if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                        s.backdrop_blur(px(30.0))
+                    } else {
+                        s.backdrop_blur(px(48.0)).backdrop_saturate(1.35)
+                    };
+                    s.border_t(px(1.0))
                         .border_color(move || t.color(GLASS_POPUP_BORDER))
                 },
             )

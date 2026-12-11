@@ -479,8 +479,15 @@ pub fn GlassSearchOverlay(
                                 AdaptiveColor::from(rgba(0xf7f7f772))
                             }
                         })
-                        .backdrop_blur(px(22.0))
-                        .backdrop_saturate(1.25)
+                        .backdrop_material(nsh_core::BackdropMaterial::Regular)
+                        .style_when(
+                            || nsh_core::element::os() == nsh_core::platform::Os::Ios,
+                            |s| s.backdrop_blur(px(30.0)),
+                        )
+                        .style_when(
+                            || nsh_core::element::os() != nsh_core::platform::Os::Ios,
+                            |s| s.backdrop_blur(px(22.0)).backdrop_saturate(1.25),
+                        )
                         .bind_opacity(&presence.progress)
                         .on_press_down(move |_: &PressEvent| {
                             if !show_results.get_untracked() {
@@ -517,10 +524,20 @@ pub fn GlassSearchOverlay(
                                 .h(px(44.0))
                                 .rounded_full()
                                 .bg(move || {
-                                    t.color(crate::theme::semantic::GLASS_NAV_BAR_BACKGROUND)
+                                    crate::components::blur::ios_glass_tint(
+                                        t.color(crate::theme::semantic::GLASS_NAV_BAR_BACKGROUND),
+                                        0.35,
+                                    )
                                 })
-                                .backdrop_blur(px(28.0))
-                                .backdrop_saturate(1.38)
+                                .backdrop_material(nsh_core::BackdropMaterial::Regular)
+                                .style_when(
+                                    || nsh_core::element::os() == nsh_core::platform::Os::Ios,
+                                    |s| s.backdrop_blur(px(30.0)),
+                                )
+                                .style_when(
+                                    || nsh_core::element::os() != nsh_core::platform::Os::Ios,
+                                    |s| s.backdrop_blur(px(28.0)).backdrop_saturate(1.38),
+                                )
                                 .border(px(1.0))
                                 .border_color(move || {
                                     t.color(crate::theme::semantic::GLASS_EDGE_STROKE)
@@ -595,10 +612,20 @@ pub fn GlassSearchOverlay(
                                 .rounded_full()
                                 .overflow_hidden()
                                 .bg(move || {
-                                    t.color(crate::theme::semantic::GLASS_NAV_BAR_BACKGROUND)
+                                    crate::components::blur::ios_glass_tint(
+                                        t.color(crate::theme::semantic::GLASS_NAV_BAR_BACKGROUND),
+                                        0.35,
+                                    )
                                 })
-                                .backdrop_blur(px(28.0))
-                                .backdrop_saturate(1.38)
+                                .backdrop_material(nsh_core::BackdropMaterial::Regular)
+                                .style_when(
+                                    || nsh_core::element::os() == nsh_core::platform::Os::Ios,
+                                    |s| s.backdrop_blur(px(30.0)),
+                                )
+                                .style_when(
+                                    || nsh_core::element::os() != nsh_core::platform::Os::Ios,
+                                    |s| s.backdrop_blur(px(28.0)).backdrop_saturate(1.38),
+                                )
                                 .border(px(1.0))
                                 .border_color(move || {
                                     t.color(crate::theme::semantic::GLASS_EDGE_STROKE)

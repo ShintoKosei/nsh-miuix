@@ -259,16 +259,23 @@ pub fn FloatingToolbar(props: FloatingToolbarProps, _cx: Scope<NoEvent>) -> impl
                             })
                             .bg(move || {
                                 if use_glass() {
-                                    t.color(GLASS_POPUP_BACKGROUND)
+                                    crate::components::blur::ios_glass_tint(
+                                        t.color(GLASS_POPUP_BACKGROUND),
+                                        0.35,
+                                    )
                                 } else {
                                     t.color(PRIMARY)
                                 }
                             })
                             .text_color(fg)
+                            .backdrop_material(nsh_core::BackdropMaterial::Thin)
                             .style_when(use_glass, move |s| {
-                                s.backdrop_blur(px(40.0))
-                                    .backdrop_saturate(1.38)
-                                    .border(px(1.0))
+                                let s = if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                                    s.backdrop_blur(px(30.0))
+                                } else {
+                                    s.backdrop_blur(px(40.0)).backdrop_saturate(1.38)
+                                };
+                                s.border(px(1.0))
                                     .border_color(move || t.color(GLASS_EDGE_STROKE))
                             })
                             .shadow(glass_shadow.clone())

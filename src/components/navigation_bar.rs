@@ -339,27 +339,36 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
             if !floating.get() {
                 AdaptiveColor::TRANSPARENT
             } else if glass.get() && t.is_os4() {
-                t.color(GLASS_NAV_BAR_BACKGROUND)
+                crate::components::blur::ios_glass_tint(t.color(GLASS_NAV_BAR_BACKGROUND), 0.35)
             } else {
                 t.color(NAV_BAR_FLOATING_BACKGROUND)
             }
         })
+        .backdrop_material(nsh_core::BackdropMaterial::Thin)
         // Exact `PuredThinGlass` (`GlassMaterials.kt:15-29`): 20dp blur + luminous saturation lift
-        // so scrolled colorful content glows transparently through the thin frosted capsule.
+        // on Web/Desktop/Android; full 30pt `BackdropMaterial::Thin` on iOS (`visual.rs:337`).
         .style_when(
             move || floating.get() && glass.get() && t.is_os4() && !t.is_dark(),
             |s| {
-                s.backdrop_blur(px(20.0))
-                    .backdrop_saturate(1.80)
-                    .backdrop_brightness(1.05)
+                if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                    s.backdrop_blur(px(30.0))
+                } else {
+                    s.backdrop_blur(px(20.0))
+                        .backdrop_saturate(1.80)
+                        .backdrop_brightness(1.05)
+                }
             },
         )
         .style_when(
             move || floating.get() && glass.get() && t.is_os4() && t.is_dark(),
             |s| {
-                s.backdrop_blur(px(20.0))
-                    .backdrop_saturate(1.60)
-                    .backdrop_brightness(0.96)
+                if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                    s.backdrop_blur(px(30.0))
+                } else {
+                    s.backdrop_blur(px(20.0))
+                        .backdrop_saturate(1.60)
+                        .backdrop_brightness(0.96)
+                }
             },
         )
         .style_when(

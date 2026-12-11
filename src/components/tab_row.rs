@@ -537,30 +537,54 @@ pub fn TabRow(props: TabRowProps, cx: Scope<TabRowEvent>) -> impl IntoElement {
         .style_when(is_adaptive, |s| s.overflow_hidden())
         .bg(move || match mode.get() {
             TabRowVariant::Contour => t.color(TAB_ROW_BACKGROUND),
-            TabRowVariant::GlassSegmented => t.color(GLASS_NAV_BAR_BACKGROUND),
+            TabRowVariant::GlassSegmented => AdaptiveColor::TRANSPARENT,
             TabRowVariant::Default => t.color(SURFACE),
             TabRowVariant::Glass | TabRowVariant::GlassNeutral => t.eval_color(&TRANSPARENT),
         })
-        .style_when(
-            move || mode.get() == TabRowVariant::GlassSegmented && !t.is_dark(),
-            move |s| {
-                s.backdrop_blur(px(20.0))
-                    .backdrop_saturate(1.80)
-                    .backdrop_brightness(1.05)
+        .child(when(
+            move || mode.get() == TabRowVariant::GlassSegmented,
+            move || {
+                view()
+                    .absolute()
+                    .inset_0()
+                    .rounded(move || t.length(RADIUS_FULL))
+                    .overflow_hidden()
+                    .pointer_events(PointerEvents::None)
+                    .bg(move || {
+                        crate::components::blur::ios_glass_tint(
+                            t.color(GLASS_NAV_BAR_BACKGROUND),
+                            0.35,
+                        )
+                    })
+                    .backdrop_material(nsh_core::BackdropMaterial::Thin)
+                    .style_when(
+                        move || !t.is_dark(),
+                        |s| {
+                            if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                                s.backdrop_blur(px(30.0))
+                            } else {
+                                s.backdrop_blur(px(20.0))
+                                    .backdrop_saturate(1.80)
+                                    .backdrop_brightness(1.05)
+                            }
+                        },
+                    )
+                    .style_when(
+                        move || t.is_dark(),
+                        |s| {
+                            if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                                s.backdrop_blur(px(30.0))
+                            } else {
+                                s.backdrop_blur(px(20.0))
+                                    .backdrop_saturate(1.60)
+                                    .backdrop_brightness(0.96)
+                            }
+                        },
+                    )
                     .border(px(0.8))
                     .border_color(move || t.color(GLASS_EDGE_STROKE))
             },
-        )
-        .style_when(
-            move || mode.get() == TabRowVariant::GlassSegmented && t.is_dark(),
-            move |s| {
-                s.backdrop_blur(px(20.0))
-                    .backdrop_saturate(1.60)
-                    .backdrop_brightness(0.96)
-                    .border(px(0.8))
-                    .border_color(move || t.color(GLASS_EDGE_STROKE))
-            },
-        )
+        ))
         .child(glass_drag_indicator)
         .child(viewport_box);
 

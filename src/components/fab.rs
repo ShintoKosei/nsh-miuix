@@ -149,14 +149,34 @@ pub fn FloatingActionButton(
                 .justify_center()
                 .rounded(move || t.length(RADIUS_FULL))
                 .overflow_hidden()
-                .bg(bg)
+                .bg(move || {
+                    if use_glass() {
+                        AdaptiveColor::TRANSPARENT
+                    } else {
+                        bg()
+                    }
+                })
                 .text_color(fg)
-                .style_when(use_glass, move |s| {
-                    s.backdrop_blur(px(40.0))
-                        .backdrop_saturate(1.38)
+                .child(when(use_glass, move || {
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .rounded(move || t.length(RADIUS_FULL))
+                        .overflow_hidden()
+                        .pointer_events(PointerEvents::None)
+                        .bg(move || crate::components::blur::ios_glass_tint(bg(), 0.35))
+                        .backdrop_material(nsh_core::BackdropMaterial::Thin)
+                        .style_when(
+                            || nsh_core::element::os() == nsh_core::platform::Os::Ios,
+                            |s| s.backdrop_blur(px(30.0)),
+                        )
+                        .style_when(
+                            || nsh_core::element::os() != nsh_core::platform::Os::Ios,
+                            |s| s.backdrop_blur(px(40.0)).backdrop_saturate(1.38),
+                        )
                         .border(px(1.0))
                         .border_color(move || t.color(GLASS_EDGE_STROKE))
-                })
+                }))
                 .pointer_events(move || {
                     if vis_presence.closing.get() {
                         PointerEvents::None

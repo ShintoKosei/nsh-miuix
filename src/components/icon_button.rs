@@ -174,23 +174,37 @@ pub fn IconButton(props: IconButtonProps, cx: Scope<IconButtonEvent>) -> impl In
                     .rounded(move || t.length(ICON_BUTTON_RADIUS))
                     .overflow_hidden()
                     .pointer_events(PointerEvents::None)
-                    .bg(move || t.color(GLASS_NAV_BAR_BACKGROUND))
+                    .bg(move || {
+                        crate::components::blur::ios_glass_tint(
+                            t.color(GLASS_NAV_BAR_BACKGROUND),
+                            0.35,
+                        )
+                    })
                     .border(px(0.8))
                     .border_color(move || t.color(GLASS_EDGE_STROKE))
+                    .backdrop_material(nsh_core::BackdropMaterial::Thin)
                     .style_when(
                         move || glass_active.get() && !t.is_dark(),
                         |s| {
-                            s.backdrop_blur(px(20.0))
-                                .backdrop_saturate(1.80)
-                                .backdrop_brightness(1.05)
+                            if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                                s.backdrop_blur(px(30.0))
+                            } else {
+                                s.backdrop_blur(px(20.0))
+                                    .backdrop_saturate(1.80)
+                                    .backdrop_brightness(1.05)
+                            }
                         },
                     )
                     .style_when(
                         move || glass_active.get() && t.is_dark(),
                         |s| {
-                            s.backdrop_blur(px(20.0))
-                                .backdrop_saturate(1.60)
-                                .backdrop_brightness(0.96)
+                            if nsh_core::element::os() == nsh_core::platform::Os::Ios {
+                                s.backdrop_blur(px(30.0))
+                            } else {
+                                s.backdrop_blur(px(20.0))
+                                    .backdrop_saturate(1.60)
+                                    .backdrop_brightness(0.96)
+                            }
                         },
                     )
                     .bind_opacity(&glass_alpha),

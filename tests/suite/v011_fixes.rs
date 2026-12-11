@@ -6,19 +6,22 @@
 //!    Android 14+ predictive back (`BackProgressEvent`), and zero-listener pass-through at root.
 
 use std::{
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
 };
 
 use nsh_core::{
-    BackPhase, BackProgressEvent, EventKind, MountItem, PanEdge, ROOT_ID, Size as Viewport,
-    animation::AnimationOp, geometry::Edges, platform::Os, prelude::*, time::Clock,
+    BackPhase, BackProgressEvent, BackdropMaterial, EventKind, Filter, GradientKind, MountItem,
+    NodeId, PanEdge, ROOT_ID, Size as Viewport, ViewStyle, animation::AnimationOp, geometry::Edges,
+    platform::Os, prelude::*, time::Clock,
 };
 use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
-    BgEffectVariant, IconName, ThemeAppearance, bg_effect_surface, button, glass_search_overlay,
-    icon_button, nav_stack, navigation_bar, navigation_bar_item, scaffold, scroll_area,
-    scroll_sync, search_bar, tab, tab_deck, tab_pane, tab_row, theme_scope, top_app_bar,
+    BgEffectVariant, BlurBlendLayer, BlurMode, IconName, ThemeAppearance, bg_effect_surface,
+    blur_surface, button, glass_search_overlay, icon_button, nav_stack, navigation_bar,
+    navigation_bar_item, scaffold, scroll_area, scroll_sync, search_bar, tab, tab_deck, tab_pane,
+    tab_row, theme_scope, top_app_bar,
 };
 
 fn relative_luminance(rgba: u32) -> f32 {
@@ -1105,4 +1108,344 @@ fn mobile_navigation_bar_right_to_left_drag_never_snaps_home_or_swipes_tab_deck(
         (final_local_x - 135.0).abs() < 35.0,
         "Settled indicator must rest in middle Color slot (~135px), got {final_local_x:.1}"
     );
+}
+
+// =========================================================================
+// 6. iOS/iPadOS BgEffectSurface radial fade, 30pt Thin/Regular materials,
+//    zero mask_linear on iOS blur, and unified 5-layer mask_linear on non-iOS
+// =========================================================================
+
+#[component]
+fn IosAndCrossPlatformBlurHarness() -> impl IntoElement {
+    let tab_id = signal(SharedString::from("home"));
+
+    scaffold()
+        .top_bar(
+            top_app_bar()
+                .title("Blur Audit")
+                .large(true)
+                .progressive_blur(true),
+        )
+        .bottom_bar(
+            navigation_bar()
+                .floating(true)
+                .glass(true)
+                .child(
+                    navigation_bar_item()
+                        .label("Home")
+                        .icon(Some(IconName::Home))
+                        .selected(move || tab_id.get() == "home")
+                        .on_press(move || tab_id.set("home".into())),
+                )
+                .child(
+                    navigation_bar_item()
+                        .label("Settings")
+                        .icon(Some(IconName::Settings))
+                        .selected(move || tab_id.get() == "settings")
+                        .on_press(move || tab_id.set("settings".into())),
+                ),
+        )
+        .child(
+            view()
+                .w_full()
+                .flex_col()
+                .gap(px(12.0))
+                .child(
+                    bg_effect_surface()
+                        .variant(BgEffectVariant::Os3)
+                        .dynamic(false)
+                        .w_full()
+                        .h(px(220.0))
+                        .child(
+                            blur_surface()
+                                .mode(BlurMode::Foreground)
+                                .blur_radius(36.0)
+                                .w_full()
+                                .h(px(220.0))
+                                .child(text("Foreground Blur Demo")),
+                        ),
+                )
+                .child(
+                    blur_surface()
+                        .mode(BlurMode::Texture)
+                        .blur_radius(25.0)
+                        .blend_layers(vec![BlurBlendLayer {
+                            color: "rgba(32, 32, 36, 0.35)".into(),
+                            mode: "normal".into(),
+                        }])
+                        .w_full()
+                        .h(px(80.0))
+                        .child(text("Texture Blur Demo")),
+                )
+                .child(
+                    blur_surface()
+                        .mode(BlurMode::Progressive)
+                        .blur_radius(28.0)
+                        .w_full()
+                        .h(px(120.0))
+                        .child(text("Progressive Blur Demo")),
+                ),
+        )
+}
+
+fn style_backdrop_blur_radius(style: &ViewStyle) -> f32 {
+    style.effects.as_ref().map_or(0.0, |e| {
+        e.backdrop_filters
+            .iter()
+            .map(|f| match *f {
+                Filter::Blur(r) => r.0,
+                _ => 0.0,
+            })
+            .sum()
+    })
+}
+
+fn style_filter_blur_radius(style: &ViewStyle) -> f32 {
+    style.effects.as_ref().map_or(0.0, |e| {
+        e.filters
+            .iter()
+            .map(|f| match *f {
+                Filter::Blur(r) => r.0,
+                _ => 0.0,
+            })
+            .sum()
+    })
+}
+
+fn style_is_dark_guide_color(style: &ViewStyle) -> bool {
+    let (r, g, b, a) = style.background_color.to_f64();
+    a > 0.0 && (0.2126 * r + 0.7152 * g + 0.0722 * b) < 0.5
+}
+
+#[test]
+fn ios_blur_bgeffect_radial_cutoff_full_30pt_materials_and_zero_mask_linear() {
+    let styles: Arc<Mutex<HashMap<NodeId, ViewStyle>>> = Arc::new(Mutex::new(HashMap::new()));
+    let styles_cb = Arc::clone(&styles);
+
+    let config = EngineConfig {
+        viewport: Viewport::new(px(393.0), px(852.0)),
+        environment: Environment {
+            os: Os::Ios,
+            color_scheme: ColorScheme::Dark,
+            safe_area: Edges {
+                top: px(47.0),
+                bottom: px(34.0),
+                left: px(0.0),
+                right: px(0.0),
+            },
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<IosAndCrossPlatformBlurHarness>())
+    };
+    let mut app = crate::start_headless(config);
+    app.observe(move |_step, batch| {
+        let mut map = styles_cb.lock().unwrap();
+        for item in &batch.items {
+            match item {
+                MountItem::ViewStyle { id, style } => {
+                    map.insert(*id, (**style).clone());
+                }
+                MountItem::Delete { id } => {
+                    map.remove(id);
+                }
+                _ => {}
+            }
+        }
+    });
+    app.first_render().unwrap();
+    app.wait_for("text:Foreground Blur Demo").unwrap();
+
+    // iOS-specific blur layers mount cleanly
+    assert!(
+        app.screen()
+            .layout("id:top-app-bar-ios-blur")
+            .unwrap()
+            .is_some(),
+        "iOS TopAppBar must mount dedicated unmasked top-app-bar-ios-blur"
+    );
+    assert!(
+        app.screen()
+            .layout("id:blur-surface-ios-foreground-blur")
+            .unwrap()
+            .is_some(),
+        "iOS BlurMode::Foreground with blurRadius=36 must mount overlay blur layer"
+    );
+    assert!(
+        app.screen()
+            .layout("id:blur-surface-ios-progressive")
+            .unwrap()
+            .is_some(),
+        "iOS BlurMode::Progressive without backdrop_image must mount mask-free iOS blur"
+    );
+    assert!(
+        app.screen()
+            .layout("id:top-app-bar-progressive-blur")
+            .unwrap()
+            .is_none(),
+        "iOS must NOT mount mask_linear TopAppBar stack"
+    );
+
+    let map = styles.lock().unwrap();
+
+    // 1. BgEffectSurface blobs: 4 radial gradients, NO rounded_full clip, stop <= 0.68, NO 64px blur on iOS
+    let mut radial_blobs = 0usize;
+    for st in map.values() {
+        assert!(
+            style_filter_blur_radius(st) < 1.0,
+            "iOS BgEffectSurface stage must skip no-op Filter::Blur(64px), got {}",
+            style_filter_blur_radius(st)
+        );
+        if let Some(eff) = &st.effects {
+            for bg in &eff.background_images {
+                if matches!(bg.kind, GradientKind::Radial { .. }) {
+                    radial_blobs += 1;
+                    assert!(
+                        st.border_radius.0 <= 0.01,
+                        "BgEffectSurface blobs must NOT apply rounded_full hard clip, got radius={}",
+                        st.border_radius.0
+                    );
+                    let last = bg.stops.last().expect("radial gradient must have stops");
+                    let (_, _, _, last_a) = last.color.to_f64();
+                    assert!(
+                        last_a <= 0.001,
+                        "radial gradient final stop must be transparent, got alpha={last_a}"
+                    );
+                    match last.position {
+                        Some(DefiniteLength::Fraction(p)) => assert!(
+                            p.0 <= 0.681,
+                            "radial gradient must reach 0.0 inside inscribed circle (<= 0.68 < 1/sqrt(2)), got {}",
+                            p.0
+                        ),
+                        other => panic!(
+                            "radial gradient final stop must explicitly specify Percentage <= 0.68, got {other:?}"
+                        ),
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        radial_blobs, 4,
+        "Expected all 4 BgEffectSurface radial blobs, got {radial_blobs}"
+    );
+
+    // 2. ZERO backdrop_blur views on iOS may carry mask_images (layer.setMask breaks UIVisualEffectView!)
+    let mut thin_30pt_dark_count = 0usize;
+    let mut ultrathin_fg_count = 0usize;
+    for st in map.values() {
+        let br = style_backdrop_blur_radius(st);
+        if br > 0.5 {
+            let has_mask = st
+                .effects
+                .as_ref()
+                .is_some_and(|e| !e.mask_images.is_empty());
+            assert!(
+                !has_mask,
+                "iOS view with backdrop_blur({br}) must NEVER have mask_linear/mask_images"
+            );
+            assert!(
+                style_is_dark_guide_color(st),
+                "Dark-mode iOS backdrop_blur({br}) view must carry non-zero dark guide tint for visual.rs:460, got bg={:?}",
+                st.background_color
+            );
+            if st.backdrop_material == BackdropMaterial::Thin && br >= 30.0 {
+                thin_30pt_dark_count += 1;
+            }
+            if st.backdrop_material == BackdropMaterial::UltraThin && br >= 15.0 {
+                ultrathin_fg_count += 1;
+            }
+        }
+    }
+    assert!(
+        thin_30pt_dark_count >= 4,
+        "Expected >= 4 full 30pt BackdropMaterial::Thin dark surfaces (TopAppBar, NavigationBar, Texture, Progressive), got {thin_30pt_dark_count}"
+    );
+    assert!(
+        ultrathin_fg_count >= 1,
+        "Expected >= 1 BackdropMaterial::UltraThin Foreground blur overlay on iOS, got {ultrathin_fg_count}"
+    );
+}
+
+#[test]
+fn non_ios_progressive_blur_uses_five_mask_linear_bands() {
+    for target_os in [Os::Android, Os::Windows] {
+        let styles: Arc<Mutex<HashMap<NodeId, ViewStyle>>> = Arc::new(Mutex::new(HashMap::new()));
+        let styles_cb = Arc::clone(&styles);
+
+        let config = EngineConfig {
+            viewport: Viewport::new(px(393.0), px(852.0)),
+            environment: Environment {
+                os: target_os,
+                color_scheme: ColorScheme::Light,
+                safe_area: Edges {
+                    top: px(44.0),
+                    bottom: px(24.0),
+                    left: px(0.0),
+                    right: px(0.0),
+                },
+                ..Environment::default()
+            },
+            ..EngineConfig::new(nsh_testing::windowed_root::<IosAndCrossPlatformBlurHarness>())
+        };
+        let mut app = crate::start_headless(config);
+        app.observe(move |_step, batch| {
+            let mut map = styles_cb.lock().unwrap();
+            for item in &batch.items {
+                match item {
+                    MountItem::ViewStyle { id, style } => {
+                        map.insert(*id, (**style).clone());
+                    }
+                    MountItem::Delete { id } => {
+                        map.remove(id);
+                    }
+                    _ => {}
+                }
+            }
+        });
+        app.first_render().unwrap();
+        app.wait_for("text:Progressive Blur Demo").unwrap();
+
+        assert!(
+            app.screen()
+                .layout("id:top-app-bar-progressive-blur")
+                .unwrap()
+                .is_some(),
+            "{target_os:?} TopAppBar must mount 5-layer mask_linear progressive blur"
+        );
+        assert!(
+            app.screen()
+                .layout("id:blur-surface-progressive-mask")
+                .unwrap()
+                .is_some(),
+            "{target_os:?} BlurSurface(Progressive) must mount 5-layer mask_linear progressive blur"
+        );
+        assert!(
+            app.screen()
+                .layout("id:top-app-bar-ios-blur")
+                .unwrap()
+                .is_none()
+                && app
+                    .screen()
+                    .layout("id:blur-surface-ios-foreground-blur")
+                    .unwrap()
+                    .is_none(),
+            "{target_os:?} must NOT mount iOS-only blur layers"
+        );
+
+        let map = styles.lock().unwrap();
+        let masked_blur_bands = map
+            .values()
+            .filter(|st| {
+                style_backdrop_blur_radius(st) > 0.5
+                    && st
+                        .effects
+                        .as_ref()
+                        .is_some_and(|e| !e.mask_images.is_empty())
+            })
+            .count();
+        assert_eq!(
+            masked_blur_bands, 10,
+            "{target_os:?} must emit exactly 10 masked blur bands (5 TopAppBar + 5 BlurSurface::Progressive, zero 16/20 narrow slices), got {masked_blur_bands}"
+        );
+    }
 }
