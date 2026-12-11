@@ -85,8 +85,12 @@ jobs:
       - name: Install clang & lld
         shell: bash
         run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+          if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+          else
+            echo "Using pre-installed clang/lld: $(clang --version | head -n 1)"
+          fi
 
       - name: Install Rust stable (rustfmt, clippy, wasm32)
         uses: dtolnay/rust-toolchain@stable
@@ -179,7 +183,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
-      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+      CARGO_PROFILE_DEV_PACKAGE_NSH_MIUIX_DEBUG: "0"
       CARGO_PROFILE_DEV_PACKAGE_QUICKJS_JIT_SYS_OPT_LEVEL: "2"
     steps:
       - uses: actions/checkout@v7
@@ -190,8 +194,12 @@ jobs:
       - name: Install clang, libclang & lld
         shell: bash
         run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev lld
+          if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1 || ! ldconfig -p | grep 'libclang\.so' >/dev/null; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev lld
+          else
+            echo "Using pre-installed clang/lld/libclang: $(clang --version | head -n 1)"
+          fi
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -210,10 +218,12 @@ jobs:
         uses: native-shell/setup-nsh@v1
 
       - name: Gallery TSX check & Headless UI tests
+        shell: bash
         working-directory: gallery
         run: |
           nsh check
           nsh test
+          find "$CARGO_TARGET_DIR/debug" "$CARGO_TARGET_DIR/describe" -maxdepth 1 -type f -executable -delete 2>/dev/null || true
 
   web-and-docs:
     name: Web Wasm Bundle & VitePress Docs
@@ -233,8 +243,12 @@ jobs:
       - name: Install clang, LLVM & lld
         shell: bash
         run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm libclang-dev lld
+          if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1 || ! command -v llvm-ar >/dev/null 2>&1 || ! ldconfig -p | grep 'libclang\.so' >/dev/null; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm libclang-dev lld
+          else
+            echo "Using pre-installed clang/llvm/lld/libclang: $(clang --version | head -n 1)"
+          fi
 
       - name: Install Rust stable + wasm32 target
         uses: dtolnay/rust-toolchain@stable

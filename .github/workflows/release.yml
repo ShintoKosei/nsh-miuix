@@ -23,11 +23,9 @@ env:
   CARGO_REGISTRIES_CRATES_IO_PROTOCOL: "sparse"
   CARGO_NET_RETRY: "3"
   CARGO_TERM_COLOR: "always"
-  # 覆盖 [profile.web] 与 [profile.runner] 的单线程 fat LTO 为多核并行 ThinLTO（体积差异 ~1%，链接提速 65%+）
+  # 覆盖 gallery/.nsh/rust/Cargo.toml [profile.web] 的单线程 fat LTO 为多核并行 ThinLTO（保持与 docs.yml / ci.yml 100% 一致的 CARGO_* 哈希）
   CARGO_PROFILE_WEB_LTO: "thin"
   CARGO_PROFILE_WEB_CODEGEN_UNITS: "16"
-  CARGO_PROFILE_RUNNER_LTO: "thin"
-  CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "8"
 
 concurrency:
   group: release-${{ github.ref }}
@@ -88,6 +86,8 @@ jobs:
     env:
       RUST_MIN_STACK: "268435456"
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+      CARGO_PROFILE_RUNNER_LTO: "thin"
+      CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "8"
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
       PKG_ARCH: ${{ matrix.arch }}
@@ -231,6 +231,8 @@ jobs:
             rpm_arch: aarch64
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+      CARGO_PROFILE_RUNNER_LTO: "thin"
+      CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "8"
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
       DEB_ARCH: ${{ matrix.deb_arch }}
@@ -316,6 +318,8 @@ jobs:
             rust_target: x86_64-apple-darwin
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+      CARGO_PROFILE_RUNNER_LTO: "thin"
+      CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "8"
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
       PKG_ARCH: ${{ matrix.pkg_arch }}
@@ -376,6 +380,8 @@ jobs:
     runs-on: macos-latest
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+      CARGO_PROFILE_RUNNER_LTO: "thin"
+      CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "8"
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
     steps:
@@ -428,6 +434,8 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+      CARGO_PROFILE_RUNNER_LTO: "thin"
+      CARGO_PROFILE_RUNNER_CODEGEN_UNITS: "8"
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
       GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true"
@@ -464,8 +472,12 @@ jobs:
       - name: Install clang & lld (for host proc-macros and describe build)
         shell: bash
         run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+          if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+          else
+            echo "Using pre-installed clang/lld: $(clang --version | head -n 1)"
+          fi
 
       - name: Decode Android release keystore (if configured)
         id: keystore
@@ -616,9 +628,13 @@ jobs:
       - name: Install clang, LLVM, lld & zip (for host & wasm32 C dependencies)
         shell: bash
         run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang llvm libclang-dev lld zip unzip
+          if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1 || ! command -v llvm-ar >/dev/null 2>&1 || ! command -v zip >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1 || ! ldconfig -p | grep 'libclang\.so' >/dev/null; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends clang llvm libclang-dev lld zip unzip
+          else
+            echo "Using pre-installed clang/llvm/lld/libclang/zip: $(clang --version | head -n 1)"
+          fi
 
       - name: Setup NSH CLI & Web runtime
         uses: native-shell/setup-nsh@v1
