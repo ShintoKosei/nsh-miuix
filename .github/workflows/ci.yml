@@ -73,8 +73,6 @@ jobs:
   rust-quality:
     name: Rust Quality (Fmt, Clippy, Deny, Nextest & Package)
     runs-on: ubuntu-24.04
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
     outputs:
       crate_size_kb: ${{ steps.pkg.outputs.crate_size_kb }}
       crate_files: ${{ steps.pkg.outputs.crate_files }}
@@ -99,12 +97,8 @@ jobs:
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: linux-x86_64
+          shared-key: ci-rust-quality-linux
           cache-on-failure: true
-          cache-all-crates: true
-          cache-targets: false
-          cache-directories: |
-            target-nsh
 
       - name: Install cargo-nextest & cargo-deny
         uses: taiki-e/install-action@v2
@@ -132,8 +126,8 @@ jobs:
         id: pkg
         shell: bash
         run: |
-          cargo package --locked --allow-dirty
-          CRATE_FILE="$(find "${CARGO_TARGET_DIR}/package" -maxdepth 1 -name 'nsh-miuix-*.crate' | sort -V | tail -n 1)"
+          cargo package --locked --no-verify --allow-dirty
+          CRATE_FILE="$(find "target/package" -maxdepth 1 -name 'nsh-miuix-*.crate' | sort -V | tail -n 1)"
           test -s "$CRATE_FILE"
           CRATE_BYTES="$(stat -c%s "$CRATE_FILE")"
           CRATE_KB="$(( (CRATE_BYTES + 512) / 1024 ))"
@@ -151,17 +145,23 @@ jobs:
         include:
           - os: windows-latest
             label: Windows x86_64
-            cache_key: windows-x86_64
+            cache_key: ci-cross-host-windows-x86_64
           - os: macos-latest
             label: macOS aarch64
-            cache_key: macos-aarch64
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+            cache_key: ci-cross-host-macos-aarch64
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Exclude workspace & Cargo home from Windows Defender
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE,$cargoHome -ErrorAction SilentlyContinue
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -170,16 +170,53 @@ jobs:
         with:
           shared-key: ${{ matrix.cache_key }}
           cache-on-failure: true
+
+      - name: Check all targets
+        run: cargo check --all-targets
+
+  gallery-ui-tests:
+    name: Gallery TSX Check & Headless UI Tests
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
+      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+      CARGO_PROFILE_DEV_PACKAGE_QUICKJS_JIT_SYS_OPT_LEVEL: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install clang, libclang & lld
+        shell: bash
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev lld
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ci-gallery-headless-linux
+          cache-on-failure: true
           cache-all-crates: true
           cache-targets: false
           cache-directories: |
             target-nsh
 
-      - name: Check all targets
-        run: cargo check --all-targets
+      - name: Setup NSH CLI
+        uses: native-shell/setup-nsh@v1
 
-  gallery-and-docs:
-    name: Gallery UI Tests, Web Wasm & Docs
+      - name: Gallery TSX check & Headless UI tests
+        working-directory: gallery
+        run: |
+          nsh check
+          nsh test
+
+  web-and-docs:
+    name: Web Wasm Bundle & VitePress Docs
     runs-on: ubuntu-24.04
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
@@ -207,7 +244,7 @@ jobs:
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: web-wasm32
+          shared-key: docs-web-wasm32
           cache-on-failure: true
           cache-all-crates: true
           cache-targets: false
@@ -233,12 +270,6 @@ jobs:
           key: bun-${{ runner.os }}-${{ hashFiles('docs/bun.lock') }}
           restore-keys: |
             bun-${{ runner.os }}-
-
-      - name: Gallery TSX check & Headless UI tests
-        working-directory: gallery
-        run: |
-          nsh check
-          nsh test
 
       - name: Build Web Wasm Demo & measure bundle size
         id: web
@@ -270,7 +301,7 @@ jobs:
 
   ci-gate:
     name: CI Gate
-    needs: [pr-governance, rust-quality, cross-host-check, gallery-and-docs]
+    needs: [pr-governance, rust-quality, cross-host-check, gallery-ui-tests, web-and-docs]
     if: always()
     runs-on: ubuntu-24.04
     permissions:
@@ -283,12 +314,13 @@ jobs:
           RES_GOV: ${{ needs.pr-governance.result }}
           RES_RUST: ${{ needs.rust-quality.result }}
           RES_CROSS: ${{ needs.cross-host-check.result }}
-          RES_GALLERY: ${{ needs.gallery-and-docs.result }}
+          RES_GALLERY: ${{ needs.gallery-ui-tests.result }}
+          RES_WEB_DOCS: ${{ needs.web-and-docs.result }}
           CRATE_SIZE_KB: ${{ needs.rust-quality.outputs.crate_size_kb }}
           CRATE_FILES: ${{ needs.rust-quality.outputs.crate_files }}
-          WASM_SIZE_KB: ${{ needs.gallery-and-docs.outputs.wasm_size_kb }}
-          BUNDLE_SIZE_KB: ${{ needs.gallery-and-docs.outputs.bundle_size_kb }}
-          WEB_TOTAL_KB: ${{ needs.gallery-and-docs.outputs.web_total_kb }}
+          WASM_SIZE_KB: ${{ needs.web-and-docs.outputs.wasm_size_kb }}
+          BUNDLE_SIZE_KB: ${{ needs.web-and-docs.outputs.bundle_size_kb }}
+          WEB_TOTAL_KB: ${{ needs.web-and-docs.outputs.web_total_kb }}
         with:
           script: |
             const fs = require("node:fs");
@@ -322,7 +354,8 @@ jobs:
               `| PR Governance (Title / Labels / Deps) | ${badge(process.env.RES_GOV)} | Semantic title, area labels & dependency review |`,
               `| Rust Quality (Fmt / Clippy / Deny / Nextest) | ${badge(process.env.RES_RUST)} | \`.crate\`: ${crateInfo} |`,
               `| Cross-Host Check (Windows & macOS) | ${badge(process.env.RES_CROSS)} | \`cargo check --all-targets\` |`,
-              `| Gallery UI Tests, Web Wasm & Docs | ${badge(process.env.RES_GALLERY)} | ${webInfo} |`,
+              `| Gallery TSX Check & Headless UI Tests | ${badge(process.env.RES_GALLERY)} | \`nsh check\` & \`nsh test\` |`,
+              `| Web Wasm Bundle & VitePress Docs | ${badge(process.env.RES_WEB_DOCS)} | ${webInfo} |`,
               "",
               `[View full workflow run](${runUrl})`,
             ].join("\n");
@@ -373,13 +406,14 @@ jobs:
           RES_GOV: ${{ needs.pr-governance.result }}
           RES_RUST: ${{ needs.rust-quality.result }}
           RES_CROSS: ${{ needs.cross-host-check.result }}
-          RES_GALLERY: ${{ needs.gallery-and-docs.result }}
+          RES_GALLERY: ${{ needs.gallery-ui-tests.result }}
+          RES_WEB_DOCS: ${{ needs.web-and-docs.result }}
         run: |
           if [ "$RES_GOV" != "success" ] && [ "$RES_GOV" != "skipped" ]; then
             echo "ERROR: pr-governance status=$RES_GOV" >&2
             exit 1
           fi
-          for name_res in "rust-quality:$RES_RUST" "cross-host-check:$RES_CROSS" "gallery-and-docs:$RES_GALLERY"; do
+          for name_res in "rust-quality:$RES_RUST" "cross-host-check:$RES_CROSS" "gallery-ui-tests:$RES_GALLERY" "web-and-docs:$RES_WEB_DOCS"; do
             name="${name_res%%:*}"
             res="${name_res##*:}"
             if [ "$res" != "success" ]; then

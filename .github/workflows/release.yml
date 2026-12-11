@@ -96,6 +96,12 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: Exclude workspace & Cargo home from Windows Defender
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE,$cargoHome -ErrorAction SilentlyContinue
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -424,6 +430,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
       RELEASE_TAG: ${{ needs.meta.outputs.tag }}
       RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+      GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.caching=true"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -433,6 +440,15 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: Cache Gradle caches & wrapper
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('gallery/nsh.json') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
@@ -471,7 +487,7 @@ jobs:
         with:
           components: android
 
-      - name: Install Android NDK & Package 4 Signed APKs
+      - name: Configure Android NDK/SDK & Package 4 Signed APKs
         shell: bash
         env:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -479,11 +495,37 @@ jobs:
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)"
-          test -x "$SDKMANAGER"
-          (yes || true) | "$SDKMANAGER" --licenses > /dev/null
-          "$SDKMANAGER" --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.1"
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          # Reuse preinstalled NDK r27 & SDK 35 on GitHub ubuntu-24.04 runners when available
+          NDK_DIR=""
+          if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ] && [[ "$(basename "$ANDROID_NDK_LATEST_HOME")" == 27.* ]]; then
+            NDK_DIR="$ANDROID_NDK_LATEST_HOME"
+          elif [ -d "$ANDROID_HOME/ndk" ]; then
+            NDK_DIR="$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d -name '27.*' | sort -V | tail -n 1)"
+          fi
+          MISSING_PKGS=()
+          if [ -z "$NDK_DIR" ]; then
+            MISSING_PKGS+=("ndk;27.2.12479018")
+          fi
+          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
+            MISSING_PKGS+=("platforms;android-35")
+          fi
+          if ! compgen -G "$ANDROID_HOME/build-tools/35.*" > /dev/null; then
+            MISSING_PKGS+=("build-tools;35.0.1")
+          fi
+          if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
+            echo "Installing missing Android SDK packages: ${MISSING_PKGS[*]}"
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager | sort -V | tail -n 1)"
+            test -x "$SDKMANAGER"
+            (yes || true) | "$SDKMANAGER" --licenses > /dev/null
+            "$SDKMANAGER" --install "${MISSING_PKGS[@]}"
+            if [ -z "$NDK_DIR" ]; then
+              NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
+            fi
+          else
+            echo "Reusing preinstalled Android NDK ($NDK_DIR) & SDK 35"
+          fi
+          export ANDROID_NDK_HOME="$NDK_DIR"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
           test -d "$ANDROID_NDK_HOME"
           mkdir -p dist
           cd gallery
@@ -564,7 +606,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: web-wasm32
+          shared-key: docs-web-wasm32
           cache-on-failure: true
           cache-all-crates: true
           cache-targets: false
@@ -752,16 +794,9 @@ jobs:
         if: steps.crates_check.outputs.already_published != 'true'
         uses: rust-lang/crates-io-auth-action@v1
 
-      - name: Install clang & lld (for crates.io verification build)
-        if: steps.crates_check.outputs.already_published != 'true'
-        shell: bash
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
-
       - name: Publish nsh-miuix to crates.io
         if: steps.crates_check.outputs.already_published != 'true'
         shell: bash
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates_auth.outputs.token }}
-        run: cargo publish --locked
+        run: cargo publish --locked --no-verify

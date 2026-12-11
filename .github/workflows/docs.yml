@@ -61,7 +61,7 @@ jobs:
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: web-wasm32
+          shared-key: docs-web-wasm32
           cache-on-failure: true
           cache-all-crates: true
           cache-targets: false
