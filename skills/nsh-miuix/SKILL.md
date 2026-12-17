@@ -26,7 +26,7 @@ Mount `themes/default.json` in `nsh.json` so Tailwind utilities (`bg-background`
   "version": "0.1.0",
   "theme": "./node_modules/nsh-miuix/themes/default.json",
   "dependencies": {
-    "nsh-miuix": "0.1"
+    "nsh-miuix": "0.2"
   }
 }
 ```

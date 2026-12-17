@@ -98,7 +98,7 @@ To share the exact Miuix palette with Tailwind utility classes (`bg-background`,
   "id": "com.example.miuixapp",
   "version": "0.1.0",
   "dependencies": {
-    "nsh-miuix": "0.1"
+    "nsh-miuix": "0.2"
   }
 }
 ```

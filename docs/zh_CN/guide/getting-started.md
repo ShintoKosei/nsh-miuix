@@ -45,7 +45,7 @@ nsh add --path ../nsh-miuix
 [dependencies]
 nsh-core = "0.10"
 nsh-base = { version = "0.10", default-features = false }
-nsh-miuix = "0.1"
+nsh-miuix = "0.2"
 # 或使用 Git 源：
 # nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
 ```
@@ -66,7 +66,7 @@ nsh-miuix = "0.1"
   "icon": "./assets/icon.png",
   "theme": "./node_modules/nsh-miuix/themes/default.json",
   "dependencies": {
-    "nsh-miuix": "0.1"
+    "nsh-miuix": "0.2"
   }
 }
 ```

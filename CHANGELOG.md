@@ -2,6 +2,32 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.2.0] - 2026-12-17
+
+[English](#en-v020) · [简体中文](#zh-v020)
+
+---
+
+<a id="en-v020"></a>
+
+### 🌍 English
+
+- Upgraded engine baseline to Native Shell `v0.10.0` (`nsh-core 0.10` / `nsh-base 0.10`), synced the bundled `skills/nsh-miuix` Agent Skill and bilingual docs to the `"0.2"` line, and eliminated library/gallery 0.10 reactive re-entry diagnostics.
+- Added native `nsh 0.10.0` `fadingEdgeLength` scroll-edge fades to `BreadcrumbBar` (default `20pt`) and `ScrollArea` (`fadingEdgeStart`/`fadingEdgeEnd`), and forwarded Folme spring–driven `sharedElement` / `sharedBounds` transitions on `Card`, `Surface`, and `Icon`.
+- Enabled native `nsh-base 0.10.0` `min()` / `max()` expressions (`calc(max(...))` radius tokens) and numeric `font-weight-*` token emission, and added explicit macOS `--sign -` ad-hoc signing (`#6154`) to the release workflow.
+- Fixed Android `NumberPicker` slow-drag oscillation using window `ev.page.y` + `PanActivation` + `0.54` hysteresis, and further boosted Android 120fps scrolling and tab transitions via 2-band `TopAppBar` blur, `IconButton` blur deduplication, zero-wakeup looping `ProgressIndicator`, and `TabDeck` transition blur pausing.
+
+---
+
+<a id="zh-v020"></a>
+
+### 🇨🇳 简体中文
+
+- 升级引擎基线至 Native Shell `v0.10.0`（`nsh-core 0.10` / `nsh-base 0.10`），同步内置 `skills/nsh-miuix` 技能包与双语文档至 `"0.2"` 版本线，并在全库与 Gallery 中清零 0.10 响应式图重入诊断告警。
+- 为 `BreadcrumbBar`（默认 `20pt`）与 `ScrollArea`（支持 `fadingEdgeStart`/`fadingEdgeEnd`）接入 `nsh 0.10.0` 原生 `fadingEdgeLength` 滚动边缘渐隐，并为 `Card`、`Surface` 与 `Icon` 透传 Folme 弹簧驱动的 `sharedElement` / `sharedBounds` 共享转场属性。
+- 启用 `nsh-base 0.10.0` 原生 `min()` / `max()` 表达式（`calc(max(...))` 圆角推导）与数值化 `font-weight-*` 令牌生成，并在发布流水线中适配 macOS `--sign -` ad-hoc 签名策略（`#6154`）。
+- 修复 Android `NumberPicker` 慢速拖拽跳变震荡（`ev.page.y` 锚点 + `PanActivation` + `0.54` 滞回），并通过 2 层 `TopAppBar` 模糊、`IconButton` 模糊去重、零唤醒线性循环 `ProgressIndicator` 与 `TabDeck` 切页模糊挂起进一步提升 Android 120fps 渲染表现。
+
 ## [v0.1.5] - 2026-12-11
 
 [English](#en-v015) · [简体中文](#zh-v015)

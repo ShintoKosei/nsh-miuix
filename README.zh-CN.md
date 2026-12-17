@@ -98,7 +98,7 @@ nsh add github:ShintoKosei/nsh-miuix
   "id": "com.example.miuixapp",
   "version": "0.1.0",
   "dependencies": {
-    "nsh-miuix": "0.1"
+    "nsh-miuix": "0.2"
   }
 }
 ```
