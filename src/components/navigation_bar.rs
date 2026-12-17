@@ -183,15 +183,14 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
     let first_trail = stored(true);
     effect(move || {
         let on = trail_memo.get();
-        if first_trail.get() {
-            first_trail.replace(false);
-            let v = if on { 1.0 } else { 0.0 };
-            trail_spring.with(|s| s.snap(v));
-            trail_f.set(v);
-            return;
-        }
         let target = if on { 1.0_f32 } else { 0.0_f32 };
         untracked(|| {
+            if first_trail.get() {
+                first_trail.replace(false);
+                trail_spring.with(|s| s.snap(target));
+                trail_f.set(target);
+                return;
+            }
             if reduce_motion() {
                 trail_driver.stop();
                 trail_spring.with(|s| s.snap(target));
@@ -645,10 +644,11 @@ pub fn NavigationBarItem(
 
     // Register with parent's unified `GlassDragPill` (never clear on deselect!).
     effect(move || {
+        let is_sel = selected.get();
         if let Some(c) = ctx
-            && selected.get()
+            && is_sel
         {
-            c.drag_pill.set_settled(id, false);
+            untracked(|| c.drag_pill.set_settled(id, false));
         }
     });
     cleanup(move || {

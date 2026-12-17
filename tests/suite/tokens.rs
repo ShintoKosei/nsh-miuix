@@ -84,7 +84,7 @@ fn default_theme_json_is_current_and_uses_rgba_for_alpha() {
         nsh_base::Theme::from_json_lenient(&generated).expect("nsh-base parses default theme");
     assert!(
         ignored.is_empty(),
-        "themes/default.json must load cleanly in nsh-base 0.9 with zero ignored tokens: {ignored:?}"
+        "themes/default.json must load cleanly in nsh-base 0.10 with zero ignored tokens: {ignored:?}"
     );
     assert!(!registry().is_empty());
 }

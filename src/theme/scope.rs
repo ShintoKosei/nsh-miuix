@@ -640,7 +640,7 @@ pub fn ThemeScope(props: ThemeScopeProps, cx: Scope<ThemeScopeEvent>) -> impl In
     if is_root_scope && is_desktop() {
         effect(move || {
             let theme = crate::components::scroll_area::miuix_scrollbar_theme(t);
-            nsh_base::set_scrollbar_theme(Some(theme));
+            untracked(|| nsh_base::set_scrollbar_theme(Some(theme)));
         });
     }
     provide_text_color();

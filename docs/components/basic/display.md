@@ -95,14 +95,14 @@ pub fn DisplayDemo() -> impl IntoElement {
 
 | Component | Key Props | Events |
 | :--- | :--- | :--- |
-| `Surface` | `children` (paints `surface` canvas & provides `on-surface` foreground) | — |
-| `Card` | `variant` (`"default" \| "primary" \| "secondary" \| "glass"`), `shape` (`"default" \| "circle" \| "star"`), `padded`, `pressable`, `pressFeedback` (`"none" \| "sink" \| "tilt"`), `showIndication`, `holdDown` | `onPress`, `onLongPress` |
+| `Surface` | `sharedElement`, `sharedBounds`, `children` (paints `surface` canvas & provides `on-surface` foreground) | — |
+| `Card` | `variant` (`"default" \| "primary" \| "secondary" \| "glass"`), `shape` (`"default" \| "circle" \| "star"`), `padded`, `pressable`, `pressFeedback` (`"none" \| "sink" \| "tilt"`), `showIndication`, `holdDown`, `sharedElement`, `sharedBounds` | `onPress`, `onLongPress` |
 | `Collapsible` | `open`, `children` (kept mounted via `Presence` during spring collapse) | — |
-| `ScrollArea` | `orientation` (`"vertical" \| "horizontal" \| "both"`), `mode` (`"scrolling" \| "hover" \| "always"`), `resetKey`, `topInset`, `bottomInset`, `pullToRefresh`, `refreshing`, `overscroll`, `scrollEndHaptic` | `onScroll({ offsetX, offsetY })`, `onRefresh` |
+| `ScrollArea` | `orientation` (`"vertical" \| "horizontal" \| "both"`), `mode` (`"scrolling" \| "hover" \| "always"`), `resetKey`, `topInset`, `bottomInset`, `pullToRefresh`, `refreshing`, `overscroll`, `scrollEndHaptic`, `fadingEdgeLength`, `fadingEdgeStart`, `fadingEdgeEnd` | `onScroll({ offsetX, offsetY })`, `onRefresh` |
 | `ScrollSync` | `children` (connects sibling `TopAppBar` + `ScrollArea` inside Rust) | — |
 | `MiuixText` | `textType` (14 presets: `"main"`, `"paragraph"`, `"body1"`, `"body2"`, `"button"`, `"footnote1"`, `"footnote2"`, `"headline1"`, `"headline2"`, `"subtitle"`, `"title1"`..`"title4"`), `tone` (`"primary" \| "secondary" \| "muted"`), `weight` (`"normal" \| "medium" \| "semibold" \| "bold"`) | — |
 | `SmallTitle` | `text` | — |
 | `Badge` | `variant` (`"default" \| "primary" \| "secondary" \| "destructive"`), `dot`, `text`, `children` | — |
 | `HorizontalDivider` / `VerticalDivider` | `inset` (`16` default for horizontal, `0` for vertical) | — |
-| `Icon` | `name`, `size`, `pixelSize`, `weight` (`"light" \| "normal" \| "regular" \| "medium" \| "semibold" \| "bold"`), `wght` (`150..700`), `spin` | — |
+| `Icon` | `name`, `size`, `pixelSize`, `weight` (`"light" \| "normal" \| "regular" \| "medium" \| "semibold" \| "bold"`), `wght` (`150..700`), `spin`, `sharedElement` | — |
 | `AnimatedCheckmark` | `checked`, `indeterminate`, `size` (`20`), `strokeWidth` | — |

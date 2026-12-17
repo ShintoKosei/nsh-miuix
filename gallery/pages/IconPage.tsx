@@ -1,4 +1,4 @@
-import { Clipboard, computed, effect, List, platform, signal, View } from "nsh";
+import { Clipboard, computed, effect, List, platform, signal, untracked, View } from "nsh";
 import {
   BlurSurface,
   Button,
@@ -167,7 +167,7 @@ export function IconPage(props: { state: GalleryState }) {
   const listMounted = signal(state.activeTab() === "icon");
   effect(() => {
     if (state.activeTab() === "icon") {
-      listMounted.set(true);
+      untracked(() => listMounted.set(true));
       return;
     }
     const timer = setTimeout(() => {

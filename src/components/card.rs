@@ -161,6 +161,10 @@ pub struct CardProps {
     /// Latches the pressed visual state (e.g. while an attached dialog is open).
     #[prop(default)]
     pub hold_down: Prop<bool>,
+    /// Shared element key for cross-screen hero transitions (`nsh 0.10.0+`).
+    pub shared_element: Prop<Option<SharedString>>,
+    /// Shared container bounds key for cross-screen container morphs (`nsh 0.10.0+`).
+    pub shared_bounds: Prop<Option<SharedString>>,
     /// Child content inside the card.
     pub children: Prop<Children>,
 }
@@ -406,6 +410,26 @@ pub fn Card(props: CardProps, cx: Scope<CardEvent>) -> impl IntoElement {
     } else {
         root
     };
+
+    let shared_el = props.shared_element;
+    let shared_bd = props.shared_bounds;
+    let root = root
+        .shared_element(move || {
+            shared_el
+                .get()
+                .map(|s| std::sync::Arc::<str>::from(s.as_ref()))
+        })
+        .shared_bounds(move || {
+            shared_bd
+                .get()
+                .map(|s| std::sync::Arc::<str>::from(s.as_ref()))
+        })
+        .shared_transition(move || {
+            let has_key = shared_el.get().is_some() || shared_bd.get().is_some();
+            (has_key && !reduce_motion()).then_some(nsh_core::LayoutTransition::spring(
+                crate::foundation::motion::MotionTokens::nav_push(),
+            ))
+        });
 
     if init_fb != CardPressFeedback::None {
         ctrl.bind(root)

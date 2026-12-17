@@ -1,4 +1,4 @@
-import { computed, effect, signal, Text, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
 import type { Signal } from "nsh";
 import {
   ArrowPreference,
@@ -48,7 +48,8 @@ function NavTestLayer(props: {
   effect(() => {
     const s = stack();
     if (s.length > index + 1) {
-      retainedChild.set(s[index + 1]);
+      const next = s[index + 1];
+      untracked(() => retainedChild.set(next));
     }
   });
 
@@ -369,7 +370,8 @@ function NestedInnerLayer(props: {
   effect(() => {
     const s = stack();
     if (s.length > index + 1) {
-      retainedChild.set(s[index + 1]);
+      const next = s[index + 1];
+      untracked(() => retainedChild.set(next));
     }
   });
 

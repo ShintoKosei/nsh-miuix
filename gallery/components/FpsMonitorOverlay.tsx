@@ -1,4 +1,4 @@
-import { computed, effect, safeArea, signal, Text, View } from "nsh";
+import { computed, effect, safeArea, signal, Text, untracked, View } from "nsh";
 import type { GalleryState } from "../state/AppState";
 
 const CAPSULE_W_FALLBACK = 152;
@@ -41,14 +41,16 @@ export function FpsMonitorOverlay(props: { state: GalleryState }) {
     const minY = SAFE_MARGIN + sa.top;
     const maxX = Math.max(minX, state.viewportWidth() - capsuleW() - SAFE_MARGIN - sa.right);
     const maxY = Math.max(minY, state.viewportHeight() - capsuleH() - SAFE_MARGIN - sa.bottom);
-    const cx = posX();
-    const cy = posY();
-    if (cx < minX || cx > maxX) {
-      posX.set(Math.max(minX, Math.min(maxX, cx)));
-    }
-    if (cy < minY || cy > maxY) {
-      posY.set(Math.max(minY, Math.min(maxY, cy)));
-    }
+    untracked(() => {
+      const cx = posX();
+      const cy = posY();
+      if (cx < minX || cx > maxX) {
+        posX.set(Math.max(minX, Math.min(maxX, cx)));
+      }
+      if (cy < minY || cy > maxY) {
+        posY.set(Math.max(minY, Math.min(maxY, cy)));
+      }
+    });
   });
 
   // Lightweight VSync frame-delta sampler (120-frame rolling window, ~320ms UI flush).

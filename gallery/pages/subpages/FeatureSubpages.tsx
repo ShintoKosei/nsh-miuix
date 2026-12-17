@@ -2674,7 +2674,7 @@ const THIRD_PARTY_LICENSES = [
   },
   {
     name: "longbridge/nsh",
-    version: "0.9.0",
+    version: "0.10.0",
     license: "Apache-2.0",
     url: "https://github.com/longbridge/nsh",
   },

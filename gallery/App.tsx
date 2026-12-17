@@ -4,6 +4,7 @@ import {
   mount,
   openUrl,
   signal,
+  untracked,
   View,
 } from "nsh";
 import { BackHandler } from "nsh/mobile";
@@ -99,7 +100,7 @@ function SubpageStackLayer(props: {
   effect(() => {
     const cur = layerSubpage();
     if (cur !== null) {
-      retained.set(cur);
+      untracked(() => retained.set(cur));
     }
   });
   const isOpen = computed(() => layerSubpage() !== null);

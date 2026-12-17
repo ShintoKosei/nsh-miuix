@@ -24,22 +24,22 @@ include = [
 [lib]
 path = "src/lib.rs"
 
-# Keep NSH crates on the 0.9 caret line so apps built by any `nsh` 0.9.x CLI
+# Keep NSH crates on the 0.10 caret line so apps built by any `nsh` 0.10.x CLI
 # resolve one shared `nsh-core` and `nsh-base`.
 [dependencies]
-nsh-core = { version = "0.9" }
+nsh-core = { version = "0.10" }
 # All core UI primitives (Button, Input, Switch, Checkbox, Radio, Tabs, Slider,
 # Select, Dialog, Sheet, Menu, Toast, etc.) remain enabled with default-features = false;
 # disabling defaults only omits optional heavy subsystems (editor, highlight, plot,
 # rich-editor, term).
-nsh-base = { version = "0.9", default-features = false }
+nsh-base = { version = "0.10", default-features = false }
 log = "0.4"
 serde_json = "1"
 
 [dev-dependencies]
-nsh-core = { version = "0.9", features = ["declarations"] }
-nsh-engine = { version = "0.9", default-features = false }
-nsh-testing = { version = "0.9", default-features = false }
+nsh-core = { version = "0.10", features = ["declarations"] }
+nsh-engine = { version = "0.10", default-features = false }
+nsh-testing = { version = "0.10", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -53,11 +53,12 @@ dbg_macro = "warn"
 # 仅保留行号表：保留完整 panic 文件:行号回溯，同时削减 ~70% target/debug 体积与链接写盘耗时
 debug = "line-tables-only"
 
-# 第三方重型依赖（nsh-core / taffy / resvg / skrifa 等）开启 O2 优化并关闭调试符号：
-# 仅首次编译一次，本地 Headless UI & 弹簧物理测试执行提速 5~10 倍，而本库自身维持 O0 毫秒级增量编译
+# 第三方重型依赖（nsh-core / taffy / resvg / skrifa 等）与 gallery/.nsh/rust 保持一致的
+# O3 + line-tables-only，既让本地 Headless UI & 弹簧物理测试全速运行，又使根仓库与
+# gallery/.nsh 跨轨道直接命中 huacnlee/cargo 的同一份 shared-deps 缓存，而本库自身维持 O0 秒级增量编译
 [profile.dev.package."*"]
-opt-level = 2
-debug = false
+opt-level = 3
+debug = "line-tables-only"
 
 [profile.test]
 inherits = "dev"

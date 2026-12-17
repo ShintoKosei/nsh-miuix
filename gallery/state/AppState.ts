@@ -3,6 +3,7 @@ import {
   computed,
   effect,
   signal,
+  untracked,
   windowSize,
 } from "nsh";
 import type { Signal } from "nsh";
@@ -289,9 +290,9 @@ export function createGalleryState(): GalleryState {
   const enablePredictiveBack = signal(true);
   const language = signal<SupportedLocale>(DEFAULT_LOCALE);
   // Lock initial UI language strictly to English regardless of host OS locale.
-  applyLocale(DEFAULT_LOCALE);
   effect(() => {
-    applyLocale(language());
+    const lang = language();
+    untracked(() => applyLocale(lang));
   });
   const themeStyle = signal<ThemeStyle>("os4");
 
@@ -339,7 +340,7 @@ export function createGalleryState(): GalleryState {
     const nextHidden = !shouldExpandRail();
     if (firstRailSync) {
       firstRailSync = false;
-      sidebarHidden.set(nextHidden);
+      untracked(() => sidebarHidden.set(nextHidden));
       return;
     }
     if (railDebounceTimer !== null) {

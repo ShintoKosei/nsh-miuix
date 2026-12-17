@@ -26,12 +26,13 @@ use nsh_core::{
 };
 use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
-    BottomSheetEvent, CardPressFeedback, IconName, NavTransitionStyle, ProgressVariant,
-    arrow_preference, bottom_sheet, button, card, color_palette, dialog,
+    BottomSheetEvent, BreadcrumbItem, CardPressFeedback, IconName, NavTransitionStyle,
+    ProgressVariant, ScrollAreaOrientation, arrow_preference, bottom_sheet, breadcrumb_bar, button,
+    card, color_palette, dialog,
     foundation::motion::{FrameDriver, SpringChannel, SpringSpec},
-    icon_button, interaction_haptic_count, nav_stack, number_picker, progress_indicator,
-    reset_interaction_haptic_count, switch, switch_preference, tab_deck, tab_pane, theme_scope,
-    tooltip, top_app_bar,
+    icon, icon_button, interaction_haptic_count, nav_stack, number_picker, progress_indicator,
+    reset_interaction_haptic_count, scroll_area, surface, switch, switch_preference, tab_deck,
+    tab_pane, theme_scope, tooltip, top_app_bar,
 };
 use nsh_testing::{DragOptions, TouchAction, TouchPointer};
 
@@ -1458,4 +1459,203 @@ fn linear_looping_progress_zero_wakeups_and_android_topbar_icon_tab_blur() {
         2,
         "Settled Android Settings tab must restore exactly 2 live on-screen TopAppBar blur bands"
     );
+}
+
+// ── 7. NSH 0.10.0 Features: Scroll fadingEdgeLength & Card/Surface/Icon Shared Transitions ──
+
+#[component]
+fn FadingEdgeHarness() -> impl IntoElement {
+    let items = vec![
+        BreadcrumbItem {
+            label: "Root".into(),
+            path: None,
+        },
+        BreadcrumbItem {
+            label: "Documents".into(),
+            path: None,
+        },
+        BreadcrumbItem {
+            label: "HyperOS".into(),
+            path: None,
+        },
+    ];
+    theme_scope().surface(true).child(
+        view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .gap(px(8.0))
+            // 1. Default BreadcrumbBar -> symmetric 20pt fading edge.
+            .child(breadcrumb_bar().items(items.clone()))
+            // 2. Disabled BreadcrumbBar fading edge -> 0pt.
+            .child(breadcrumb_bar().items(items).fading_edge_length(0.0))
+            // 3. Default ScrollArea -> (0, 0).
+            .child(
+                view()
+                    .h(px(60.0))
+                    .child(scroll_area().child(text("default-scroll"))),
+            )
+            // 4. Symmetric ScrollArea -> (24, 24).
+            .child(
+                view().h(px(60.0)).child(
+                    scroll_area()
+                        .fading_edge_length(24.0)
+                        .child(text("sym-scroll")),
+                ),
+            )
+            // 5. Asymmetric ScrollArea (horizontal) -> (12, 36).
+            .child(
+                view().h(px(60.0)).child(
+                    scroll_area()
+                        .orientation(ScrollAreaOrientation::Horizontal)
+                        .fading_edge_length(16.0)
+                        .fading_edge_start(Some(12.0))
+                        .fading_edge_end(Some(36.0))
+                        .child(text("asym-scroll")),
+                ),
+            ),
+    )
+}
+
+#[test]
+fn breadcrumb_bar_and_scroll_area_fading_edge_length_bindings() {
+    let edges: Arc<Mutex<HashMap<NodeId, (f32, f32)>>> = Arc::new(Mutex::new(HashMap::new()));
+    let edges_cb = Arc::clone(&edges);
+
+    let mut app = crate::start_headless(manual_config::<FadingEdgeHarness>(393.0, 520.0, Os::Ios));
+    app.observe(move |_step, batch| {
+        let mut map = edges_cb.lock().unwrap();
+        for item in &batch.items {
+            if let MountItem::ScrollBehavior { id, behavior } = item {
+                map.insert(
+                    *id,
+                    (behavior.fading_edge.start.0, behavior.fading_edge.end.0),
+                );
+            }
+        }
+    });
+    app.first_render().unwrap();
+
+    let vals: Vec<(f32, f32)> = edges.lock().unwrap().values().copied().collect();
+    let has_pair = |s: f32, e: f32| {
+        vals.iter()
+            .any(|&(a, b)| (a - s).abs() < 0.01 && (b - e).abs() < 0.01)
+    };
+    assert!(
+        has_pair(20.0, 20.0),
+        "Default BreadcrumbBar must bind symmetric 20pt FadingEdge; observed={vals:?}"
+    );
+    assert!(
+        has_pair(24.0, 24.0),
+        "ScrollArea with fading_edge_length(24.0) must bind (24, 24); observed={vals:?}"
+    );
+    assert!(
+        has_pair(12.0, 36.0),
+        "ScrollArea with start=12, end=36 must override base fading_edge_length; observed={vals:?}"
+    );
+    let zero_count = vals
+        .iter()
+        .filter(|&&(a, b)| a.abs() < 0.01 && b.abs() < 0.01)
+        .count();
+    assert!(
+        zero_count >= 2,
+        "Default ScrollArea and BreadcrumbBar(0.0) must bind zero fading edges; observed={vals:?}"
+    );
+}
+
+#[component]
+fn SharedTransitionHarness() -> impl IntoElement {
+    let expanded = signal(false);
+
+    theme_scope().surface(true).child(
+        view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .p(px(16.0))
+            .gap(px(12.0))
+            .child(
+                button()
+                    .on_press(move || expanded.update(|v| *v = !*v))
+                    .child(text("Toggle Shared")),
+            )
+            // Unkeyed baselines must mount cleanly without shared transition overhead.
+            .child(
+                surface().child(
+                    card()
+                        .padded(true)
+                        .child(icon().name(IconName::Settings).pixel_size(Some(20.0))),
+                ),
+            )
+            .child(dynamic(move || {
+                if !expanded.get() {
+                    view()
+                        .w(px(120.0))
+                        .h(px(80.0))
+                        .child(
+                            surface().shared_element("hero-surface").child(
+                                card().shared_bounds("hero-card").padded(true).child(
+                                    icon()
+                                        .name(IconName::HomeScreen)
+                                        .pixel_size(Some(24.0))
+                                        .shared_element("hero-icon"),
+                                ),
+                            ),
+                        )
+                        .into_element()
+                } else {
+                    view()
+                        .mt(px(120.0))
+                        .w(px(300.0))
+                        .h(px(180.0))
+                        .child(
+                            surface().shared_element("hero-surface").child(
+                                card().shared_bounds("hero-card").padded(true).child(
+                                    icon()
+                                        .name(IconName::HomeScreen)
+                                        .pixel_size(Some(48.0))
+                                        .shared_element("hero-icon"),
+                                ),
+                            ),
+                        )
+                        .into_element()
+                }
+            })),
+    )
+}
+
+#[test]
+fn card_surface_icon_shared_element_and_shared_bounds_transitions() {
+    let saw_spring = Arc::new(AtomicBool::new(false));
+    let saw_spring_cb = Arc::clone(&saw_spring);
+
+    let mut app = crate::start_headless(manual_config::<SharedTransitionHarness>(
+        393.0,
+        640.0,
+        Os::Windows,
+    ));
+    app.observe(move |_step, batch| {
+        for item in &batch.items {
+            if let MountItem::Animation(AnimationOp::Start {
+                driver: Driver::Spring { .. },
+                ..
+            }) = item
+            {
+                saw_spring_cb.store(true, Ordering::SeqCst);
+            }
+        }
+    });
+    app.first_render().unwrap();
+    saw_spring.store(false, Ordering::SeqCst);
+
+    app.press("text:Toggle Shared").unwrap();
+    app.wait(Duration::from_millis(60)).unwrap();
+    assert!(
+        saw_spring.load(Ordering::SeqCst),
+        "Swapping keyed Card (sharedBounds) + Surface/Icon (sharedElement) must drive a native Folme spring shared transition"
+    );
+
+    // Toggle back to verify reverse shared transition settles cleanly without panic.
+    app.press("text:Toggle Shared").unwrap();
+    app.wait(Duration::from_millis(400)).unwrap();
 }

@@ -95,14 +95,14 @@ pub fn DisplayDemo() -> impl IntoElement {
 
 | 组件 | 关键属性 | 事件 |
 | :--- | :--- | :--- |
-| `Surface` | `children`（自动填充 `surface` 画布色并向下传递 `on-surface` 前景色） | — |
-| `Card` | `variant`（`"default" \| "primary" \| "secondary" \| "glass"`）、`shape`（`"default" \| "circle" \| "star"`）、`padded`、`pressable`、`pressFeedback`（`"none" \| "sink" \| "tilt"`）、`showIndication`、`holdDown` | `onPress`、`onLongPress` |
+| `Surface` | `sharedElement`、`sharedBounds`、`children`（自动填充 `surface` 画布色并向下传递 `on-surface` 前景色） | — |
+| `Card` | `variant`（`"default" \| "primary" \| "secondary" \| "glass"`）、`shape`（`"default" \| "circle" \| "star"`）、`padded`、`pressable`、`pressFeedback`（`"none" \| "sink" \| "tilt"`）、`showIndication`、`holdDown`、`sharedElement`、`sharedBounds` | `onPress`、`onLongPress` |
 | `Collapsible` | `open`、`children`（通过 `Presence` 在收起动画结束前保持挂载） | — |
-| `ScrollArea` | `orientation`（`"vertical" \| "horizontal" \| "both"`）、`mode`（`"scrolling" \| "hover" \| "always"`）、`resetKey`、`topInset`、`bottomInset`、`pullToRefresh`、`refreshing`、`overscroll`、`scrollEndHaptic` | `onScroll({ offsetX, offsetY })`、`onRefresh` |
+| `ScrollArea` | `orientation`（`"vertical" \| "horizontal" \| "both"`）、`mode`（`"scrolling" \| "hover" \| "always"`）、`resetKey`、`topInset`、`bottomInset`、`pullToRefresh`、`refreshing`、`overscroll`、`scrollEndHaptic`、`fadingEdgeLength`、`fadingEdgeStart`、`fadingEdgeEnd` | `onScroll({ offsetX, offsetY })`、`onRefresh` |
 | `ScrollSync` | `children`（在 Rust UI 线程直连同级 `TopAppBar` 与 `ScrollArea`） | — |
 | `MiuixText` | `textType`（14 档预设：`"main"`、`"paragraph"`、`"body1"`、`"body2"`、`"button"`、`"footnote1"`、`"footnote2"`、`"headline1"`、`"headline2"`、`"subtitle"`、`"title1"`..`"title4"`）、`tone`（`"primary" \| "secondary" \| "muted"`）、`weight`（`"normal" \| "medium" \| "semibold" \| "bold"`） | — |
 | `SmallTitle` | `text` | — |
 | `Badge` | `variant`（`"default" \| "primary" \| "secondary" \| "destructive"`）、`dot`、`text`、`children` | — |
 | `HorizontalDivider` / `VerticalDivider` | `inset`（水平默认 `16`，垂直默认 `0`） | — |
-| `Icon` | `name`、`size`、`pixelSize`、`weight`（`"light" \| "normal" \| "regular" \| "medium" \| "semibold" \| "bold"`）、`wght`（`150..700`）、`spin` | — |
+| `Icon` | `name`、`size`、`pixelSize`、`weight`（`"light" \| "normal" \| "regular" \| "medium" \| "semibold" \| "bold"`）、`wght`（`150..700`）、`spin`、`sharedElement` | — |
 | `AnimatedCheckmark` | `checked`、`indeterminate`、`size`（`20`）、`strokeWidth` | — |

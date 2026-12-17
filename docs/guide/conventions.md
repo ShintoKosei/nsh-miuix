@@ -2,13 +2,13 @@
 
 ## Architectural Rules
 
-1. **One Rust implementation for TSX and Rust.** Every component lives in `src/components/<name>.rs`, is re-exported from `src/lib.rs`, and is registered as a standalone statement inside `#[native_module("nsh-miuix")]` (enabling `nsh-macros 0.9.0` per-component split registration and automatic `.d.ts` generation).
+1. **One Rust implementation for TSX and Rust.** Every component lives in `src/components/<name>.rs`, is re-exported from `src/lib.rs`, and is registered as a standalone statement inside `#[native_module("nsh-miuix")]` (enabling `nsh-macros 0.10.0` per-component split registration and automatic `.d.ts` generation).
 2. **Wrap `nsh-base` for accessible behavior.** Interactive controls wrap their `nsh_base` counterpart (`button`, `switch`, `checkbox`, `radio_group`/`radio`, `tabs`/`tab`, `slider`, `select`, `dialog`, `sheet`, `toast`, `scrollbar`, `tooltip`, `popover`) and `nsh_core::element::input` for keyboard navigation, focus management, Escape/outside-press dismissal, and ARIA/UIA roles.
 3. **Zero hardcoded color literals.** All colors, radii, spacing, and typography sizes resolve reactively through `crate::theme::theme()` tokens declared via `tokens!`.
 4. **Portal `ThemeScope` inheritance.** Overlays (`Dialog`, `BottomSheet`, `DropdownMenu`, `DropdownPreference`, `SpinnerPreference`) capture the enclosing scope via `capture_scope()` and re-provide it inside their portal so subtree light/dark overrides, Monet palettes, and density scale stay synchronized.
 5. **Single source of truth for icons.** All 580 variable symbol outlines live in Rust (`src/foundation/symbol_data.rs`) and export to TSX via `Icons.names()` and `Icons.category(name)`.
 
-## Critical NSH 0.9 Engineering Safeguards
+## Critical NSH 0.10 Engineering Safeguards
 
 - **Never put `pointer_events` inside `.style_when(...)`**: Setting `pointer_events(PointerEvents::None)` inside `style_when` mutates CSS `class_props.pointer_events`, which cascades `class_pointer` down onto reusable child subtrees. Always bind direct `.pointer_events(move || if cond() { PointerEvents::None } else { PointerEvents::Auto })` on the wrapper view itself.
 - **Always put `.inset_0()` on full-window `overlay()` hosts**: A bare `overlay()` containing only `.absolute()` children collapses its hit box to `0×0`, breaking outside-click dismissal.

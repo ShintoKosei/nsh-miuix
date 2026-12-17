@@ -763,32 +763,37 @@ pub fn Tab(props: TabProps, _cx: Scope<NoEvent>) -> impl IntoElement {
             *n += 1;
             cur
         });
-        let next_count = r.meta.with(|list| {
+        r.meta.with(|list| {
             list.push(TabSlotMeta {
                 id,
                 order: ord,
                 value: value.get_untracked(),
                 x: 0.0,
             });
-            list.len()
         });
-        r.tab_count.set(next_count);
     }
 
-    // Keep slot value/disabled synced and register active ref + settled `GlassDragPill` id.
+    // Keep slot count/value synced and register active ref + settled `GlassDragPill` id.
     effect(move || {
         let val = value.get();
         let _dis = disabled.get();
+        let is_sel = selected();
         if let Some(r) = row {
-            r.meta.with(|list| {
-                if let Some(slot) = list.iter_mut().find(|s| s.id == id) {
-                    slot.value = val.clone();
+            untracked(|| {
+                let next_count = r.meta.with(|list| {
+                    if let Some(slot) = list.iter_mut().find(|s| s.id == id) {
+                        slot.value = val.clone();
+                    }
+                    list.len()
+                });
+                if r.tab_count.get_untracked() != next_count {
+                    r.tab_count.set(next_count);
+                }
+                if is_sel {
+                    r.active.set(Some((id, target)));
+                    r.drag_pill.set_settled(id, false);
                 }
             });
-            if selected() {
-                r.active.set(Some((id, target)));
-                r.drag_pill.set_settled(id, false);
-            }
         }
     });
     cleanup(move || {

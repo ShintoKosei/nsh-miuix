@@ -223,6 +223,13 @@ pub struct ScrollAreaProps {
     /// per-frame Wasm/JS bridge event serialization).
     #[prop(default = true)]
     pub emit_scroll: Prop<bool>,
+    /// Symmetric scroll-edge fade length in points (`0.0` default disables fading edges).
+    #[prop(default = 0.0)]
+    pub fading_edge_length: Prop<f32>,
+    /// Optional start-edge (top / left) fade length override in points.
+    pub fading_edge_start: Prop<Option<f32>>,
+    /// Optional end-edge (bottom / right) fade length override in points.
+    pub fading_edge_end: Prop<Option<f32>>,
     /// Scrollable children.
     pub children: Prop<Children>,
 }
@@ -593,13 +600,15 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
     let reset_key = props.reset_key;
     effect(move || {
         let _ = reset_key.get();
-        haptic_state.replace(HapticBoundaryState::Idle);
-        vertical_ref.scroll_to(Point::new(px(0.0), px(0.0)), false);
-        horizontal_ref.scroll_to(Point::new(px(0.0), px(0.0)), false);
-        if let Some(sync) = header_sync {
-            sync.offset_y.set(0.0);
-            sync.header_offset.set(0.0);
-        }
+        untracked(|| {
+            haptic_state.replace(HapticBoundaryState::Idle);
+            vertical_ref.scroll_to(Point::new(px(0.0), px(0.0)), false);
+            horizontal_ref.scroll_to(Point::new(px(0.0), px(0.0)), false);
+            if let Some(sync) = header_sync {
+                sync.offset_y.set(0.0);
+                sync.header_offset.set(0.0);
+            }
+        });
     });
 
     let top_inset = props.top_inset;
@@ -875,6 +884,20 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
         }
     };
 
+    let fading_edge_length = props.fading_edge_length;
+    let fading_edge_start = props.fading_edge_start;
+    let fading_edge_end = props.fading_edge_end;
+    let resolved_fading_edge = move || {
+        let base = fading_edge_length.get().max(0.0);
+        let start = fading_edge_start.get().unwrap_or(base).max(0.0);
+        let end = fading_edge_end.get().unwrap_or(base).max(0.0);
+        let scale = t.scale_factor();
+        nsh_core::FadingEdge {
+            start: px(start * scale),
+            end: px(end * scale),
+        }
+    };
+
     let content = match orientation {
         ScrollAreaOrientation::Vertical => {
             let mut s = scroll()
@@ -883,6 +906,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 .min_w(px(0.0))
                 .element_ref(&vertical_ref)
                 .scrollbar(!drawn)
+                .fading_edge_length(resolved_fading_edge)
                 .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                 .smooth_wheel(true)
                 .wheel_line_height(px(36.0))
@@ -953,6 +977,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
             .min_w(px(0.0))
             .element_ref(&horizontal_ref)
             .scrollbar(!drawn)
+            .fading_edge_length(resolved_fading_edge)
             .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
             .smooth_wheel(true)
             .wheel_line_height(px(36.0))
@@ -999,6 +1024,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                 .min_w(px(0.0))
                 .element_ref(&vertical_ref)
                 .scrollbar(!drawn)
+                .fading_edge_length(resolved_fading_edge)
                 .keyboard_dismiss_mode(KeyboardDismissMode::OnDrag)
                 .smooth_wheel(true)
                 .wheel_line_height(px(36.0))
@@ -1022,6 +1048,7 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                     .horizontal()
                     .element_ref(&horizontal_ref)
                     .scrollbar(!drawn)
+                    .fading_edge_length(resolved_fading_edge)
                     .smooth_wheel(true)
                     .on_scroll(move |e: &ScrollEvent| {
                         scroll_x_track.replace(e.offset.x.0);

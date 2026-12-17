@@ -246,18 +246,18 @@ pub fn Slider(props: SliderProps, cx: Scope<SliderEvent>) -> impl IntoElement {
     let first = stored(true);
     effect(move || {
         let next = frac_memo.get();
-        if first.get() {
-            first.replace(false);
-            display_frac.set(next);
-            let _ = frac_ch.try_with(|c| c.snap(next));
-            return;
-        }
-        let prev = last_frac.get();
-        last_frac.replace(next);
-        let snapped = last_magnet_snap.get();
-        last_magnet_snap.replace(false);
-        let laid_out = track_w.get_untracked() > 1.0;
         untracked(|| {
+            if first.get() {
+                first.replace(false);
+                display_frac.set(next);
+                let _ = frac_ch.try_with(|c| c.snap(next));
+                return;
+            }
+            let prev = last_frac.get();
+            last_frac.replace(next);
+            let snapped = last_magnet_snap.get();
+            last_magnet_snap.replace(false);
+            let laid_out = track_w.get_untracked() > 1.0;
             if !laid_out || reduce_motion() {
                 frac_driver.stop();
                 let _ = frac_ch.try_with(|c| c.snap(next));
@@ -675,18 +675,18 @@ pub fn VerticalSlider(props: VerticalSliderProps, cx: Scope<SliderEvent>) -> imp
     let first = stored(true);
     effect(move || {
         let next = frac_memo.get();
-        if first.get() {
-            first.replace(false);
-            display_frac.set(next);
-            let _ = frac_ch.try_with(|c| c.snap(next));
-            return;
-        }
-        let prev = last_frac.get();
-        last_frac.replace(next);
-        let snapped = last_magnet_snap.get();
-        last_magnet_snap.replace(false);
-        let laid_out = track_h_sig.get_untracked() > 1.0;
         untracked(|| {
+            if first.get() {
+                first.replace(false);
+                display_frac.set(next);
+                let _ = frac_ch.try_with(|c| c.snap(next));
+                return;
+            }
+            let prev = last_frac.get();
+            last_frac.replace(next);
+            let snapped = last_magnet_snap.get();
+            last_magnet_snap.replace(false);
+            let laid_out = track_h_sig.get_untracked() > 1.0;
             if !laid_out || reduce_motion() {
                 frac_driver.stop();
                 let _ = frac_ch.try_with(|c| c.snap(next));

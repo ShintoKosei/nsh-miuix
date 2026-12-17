@@ -555,10 +555,11 @@ pub fn NavigationRailItem(
 
     // Register this item with the persistent `.follow()` sliding indicator.
     effect(move || {
+        let is_sel = selected.get();
         if let Some(c) = ctx
-            && selected.get()
+            && is_sel
         {
-            c.active.set(Some((id, target)));
+            untracked(|| c.active.set(Some((id, target))));
         }
     });
     cleanup(move || {
@@ -1374,16 +1375,19 @@ pub fn GlassNavigationRail(
         });
     };
 
-    // Initial synchronous geometry snapshot
-    {
-        let win = window();
-        let vw = win.width.0.max(360.0);
-        let vh = win.height.0.max(360.0);
-        apply_snapshot(vw, vh, true);
-        if !init_exp {
-            sync_cap_slots(vw, true);
-        }
-    }
+    // Initial synchronous geometry snapshot (one-shot untracked effect so parent Scaffold
+    // context signals don't trigger `nsh-core 0.10` component-body write diagnostics).
+    effect(move || {
+        untracked(|| {
+            let win = window();
+            let vw = win.width.0.max(360.0);
+            let vh = win.height.0.max(360.0);
+            apply_snapshot(vw, vh, true);
+            if !init_exp {
+                sync_cap_slots(vw, true);
+            }
+        });
+    });
 
     // Drive unified cross-space morph on `expanded` changes (exact `GlassNavigationRail.kt` specs!)
     let exp_memo = computed(move || expanded_prop.get());

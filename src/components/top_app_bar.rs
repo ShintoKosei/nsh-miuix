@@ -503,8 +503,10 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
     // - Covered/inactive pages (`!page_active`) & Android NavStack transitions (`~300ms`):
     //   skip all `.backdrop_blur` nodes to avoid redundant offscreen `Backdrop` re-recording.
     // - Resting large-title top (`!top_blur_visible`): skip offscreen blur over pure `SURFACE`.
-    // - iOS/iPadOS (`os() == Os::Ios`): single unmasked full-size 30pt `BackdropMaterial::Thin`.
-    // - Android (`os() == Os::Android`): 3 variance-aligned `mask_linear` bands (40% fewer FBOs).
+    // - iOS/iPadOS (`os() == Os::Ios`): single unmasked full-size 30pt `BackdropMaterial::Thin`
+    //   (`nsh 0.10.0 #6092` only fixes `NshScrollView` masks; non-scroll `UIVisualEffectView`
+    //   still hits `UIView.layer.mask` backdrop sampling loss on iOS/iPadOS).
+    // - Android (`os() == Os::Android`): 2 variance-aligned `mask_linear` bands.
     // - Web / Windows / Linux / macOS: 5 full-size `mask_linear` bands with `BandOverhang = 10px`.
     let blur_underlay = dynamic(move || {
         if chromeless.get() {

@@ -72,15 +72,17 @@ fn color_css(expr: &ColorExpr, dark: bool, cx: &Cx<'_>) -> String {
 
 fn uses_unsupported_nsh_calc(expr: &NumExpr) -> bool {
     match expr {
-        NumExpr::Max(..) | NumExpr::Min(..) => true,
-        // `nsh-base 0.9.0` reserves `font-*` keys in theme JSON as font-family tokens,
-        // so `calc(var(--font-size) ...)` cannot resolve `var(--font-size)` as a number.
-        NumExpr::Token { name, .. } => name.starts_with("font-"),
+        // `nsh-base 0.10.0` natively supports `min()`/`max()`/`clamp()` and parses `font-weight-*`
+        // as numeric tokens, while still reserving other `font-*` keys (such as `font-size`) as
+        // font-family tokens so `calc(var(--font-size) ...)` must still be evaluated statically.
+        NumExpr::Token { name, .. } => {
+            name.starts_with("font-") && !name.starts_with("font-weight-")
+        }
         NumExpr::Value { .. } => false,
         NumExpr::Add(a, _) | NumExpr::Mul(a, _) | NumExpr::Div(a, _) => {
             uses_unsupported_nsh_calc(a)
         }
-        NumExpr::Diff(a, b) | NumExpr::Sum(a, b) => {
+        NumExpr::Max(a, b) | NumExpr::Min(a, b) | NumExpr::Diff(a, b) | NumExpr::Sum(a, b) => {
             uses_unsupported_nsh_calc(a) || uses_unsupported_nsh_calc(b)
         }
         NumExpr::PointerTouch(p, _) => uses_unsupported_nsh_calc(p),

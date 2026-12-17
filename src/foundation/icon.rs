@@ -424,6 +424,8 @@ pub struct IconProps {
     /// Continuously spin the icon (respects reduced motion).
     #[prop(default)]
     pub spin: Prop<bool>,
+    /// Shared element key for cross-screen hero transitions (`nsh 0.10.0+`).
+    pub shared_element: Prop<Option<SharedString>>,
 }
 
 /// Renders an official `miuix-icons-symbol` variable vector glyph that follows
@@ -458,10 +460,21 @@ pub fn Icon(props: IconProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         .w(side)
         .h(side)
         .flex_shrink_0();
+    let shared_el = props.shared_element;
     let mut wrapped = view()
         .items_center()
         .justify_center()
         .flex_shrink_0()
+        .shared_element(move || {
+            shared_el
+                .get()
+                .map(|s| std::sync::Arc::<str>::from(s.as_ref()))
+        })
+        .shared_transition(move || {
+            (shared_el.get().is_some() && !reduce_motion()).then_some(
+                nsh_core::LayoutTransition::spring(motion::MotionTokens::nav_push()),
+            )
+        })
         .child(el);
     if props.spin.get_untracked() {
         let spin_val = motion::spin_angle(move || props.spin.get(), 900.0);

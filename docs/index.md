@@ -26,7 +26,7 @@ hero:
 features:
   - icon: ⚡
     title: One Rust Core for TSX & Rust
-    details: Registered via #[native_module("nsh-miuix")] on NSH 0.9 — automatic TypeScript .d.ts generation for TSX apps and ergonomic Rust builder APIs.
+    details: Registered via #[native_module("nsh-miuix")] on NSH 0.10 — automatic TypeScript .d.ts generation for TSX apps and ergonomic Rust builder APIs.
   - icon: 🫧
     title: Authentic HyperOS 4 Glass & Blur
     details: Hardware backdrop blur, multi-slice progressive blur, directional specular rim strokes, and single-container cross-space morphing navigation rails.

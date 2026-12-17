@@ -537,22 +537,22 @@ pub fn DropdownMenuSub(
     let first_open = stored(true);
     effect(move || {
         let open = is_open.get();
-        if first_open.get() {
-            first_open.replace(false);
-            chevron_rot.set(if open { 90.0 } else { 0.0 });
-            if open {
-                let h = measured_sub_h.get();
-                let _ = sub_h_ch.try_with(|c| c.snap(h));
-                let _ = sub_p_ch.try_with(|c| c.snap(1.0));
-                sub_h_sig.set(h);
-                sub_alpha_sig.set(1.0);
-                sub_blur_sig.set(0.0);
-                sub_visible.set(true);
-                sub_settled_open.set(true);
-            }
-            return;
-        }
         untracked(|| {
+            if first_open.get() {
+                first_open.replace(false);
+                chevron_rot.set(if open { 90.0 } else { 0.0 });
+                if open {
+                    let h = measured_sub_h.get();
+                    let _ = sub_h_ch.try_with(|c| c.snap(h));
+                    let _ = sub_p_ch.try_with(|c| c.snap(1.0));
+                    sub_h_sig.set(h);
+                    sub_alpha_sig.set(1.0);
+                    sub_blur_sig.set(0.0);
+                    sub_visible.set(true);
+                    sub_settled_open.set(true);
+                }
+                return;
+            }
             // Smoothly rotate `>` -> `⌄` (`0° -> +90°`) on expand, back to `0°` on collapse.
             let target_rot = if open { 90.0 } else { 0.0 };
             if reduce_motion() {

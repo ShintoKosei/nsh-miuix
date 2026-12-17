@@ -349,7 +349,7 @@ jobs:
         run: |
           mkdir -p dist
           cd gallery
-          nsh package --target macos --arch "$NSH_ARCH" --app-version "$RELEASE_VERSION" -o out-macos
+          nsh package --target macos --arch "$NSH_ARCH" --app-version "$RELEASE_VERSION" --sign - -o out-macos
           APP_BUNDLE="$(find out-macos -maxdepth 3 -name "*.app" | head -n 1)"
           test -d "$APP_BUNDLE"
           rm -rf "$RUNNER_TEMP/dmg"

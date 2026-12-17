@@ -1945,7 +1945,7 @@ fn deep_internals_grouped_dividers_spinner_dialog_popup_and_zero_staircase_rail(
     app.press("text:Option B-3").unwrap();
     app.wait_for("text:dd=a2/b3/c1 sg=red/blue/red sd=red pop=Name")
         .unwrap();
-    // Dismiss popup before next check via backdrop press (`nsh-testing 0.9` enforces real hit-test occlusion)
+    // Dismiss popup before next check via backdrop press (`nsh-testing 0.10` enforces real hit-test occlusion)
     app.press("id:glass-popup-backdrop").unwrap();
     app.wait_for_gone("text:Option A-2", Duration::from_millis(600))
         .unwrap();
@@ -5173,14 +5173,16 @@ fn BaseScaleProbe() -> impl IntoElement {
     let last_px = signal(t.length(nsh_miuix::theme::semantic::CONTROL_HEIGHT_MD).0);
     effect(move || {
         let h = t.length(nsh_miuix::theme::semantic::CONTROL_HEIGHT_MD).0;
-        if first.replace(false) {
+        untracked(|| {
+            if first.replace(false) {
+                last_px.set(h);
+                return;
+            }
             last_px.set(h);
-            return;
-        }
-        last_px.set(h);
-        if let Some(p) = probe {
-            p.base_ticks.update(|c| *c += 1);
-        }
+            if let Some(p) = probe {
+                p.base_ticks.update(|c| *c += 1);
+            }
+        });
     });
     text(move || format!("base-h={:.2}", last_px.get()))
 }
@@ -5193,21 +5195,23 @@ fn DetailScaleProbe() -> impl IntoElement {
     let summary = signal(SharedString::from("timeline="));
     effect(move || {
         let h = t.length(nsh_miuix::theme::semantic::CONTROL_HEIGHT_MD).0;
-        if first.replace(false) {
-            return;
-        }
-        if let Some(p) = probe {
-            let bt = p.base_ticks.get_untracked();
-            p.timeline.with(|list| {
-                list.push((h, bt));
-                let encoded = list
-                    .iter()
-                    .map(|(px_h, ticks)| format!("{px_h:.2}:{ticks}"))
-                    .collect::<Vec<_>>()
-                    .join(",");
-                summary.set(SharedString::from(format!("timeline={encoded}")));
-            });
-        }
+        untracked(|| {
+            if first.replace(false) {
+                return;
+            }
+            if let Some(p) = probe {
+                let bt = p.base_ticks.get_untracked();
+                p.timeline.with(|list| {
+                    list.push((h, bt));
+                    let encoded = list
+                        .iter()
+                        .map(|(px_h, ticks)| format!("{px_h:.2}:{ticks}"))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    summary.set(SharedString::from(format!("timeline={encoded}")));
+                });
+            }
+        });
     });
     text(move || summary.get())
 }

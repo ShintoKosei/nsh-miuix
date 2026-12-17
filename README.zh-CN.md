@@ -9,7 +9,7 @@
 基于纯安全 Rust 编写的 [Native Shell](https://github.com/longbridge/nsh) 原生模块（[nshm](https://nsh.dev/docs/nshm)，`#[native_module("nsh-miuix")]`），遵循 Xiaomi HyperOS 4 与 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（`v0.9.5+`）设计规范原生实现 —— 一套 Rust 核心同时驱动 **TSX** 与 **Rust** 跨平台应用。
 
 [![CI](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml/badge.svg)](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml)
-[![NSH](https://img.shields.io/badge/NSH-0.9-16A34A)](https://nsh.dev)
+[![NSH](https://img.shields.io/badge/NSH-0.10-16A34A)](https://nsh.dev)
 [![Rust](https://img.shields.io/badge/Rust-2024%20%7C%201.97%2B-DEA584?logo=rust&logoColor=white)](https://github.com/ShintoKosei/nsh-miuix)
 [![Docs](https://img.shields.io/badge/文档-nsh--miuix.8526.nl-3482FF)](https://nsh-miuix.8526.nl/zh_CN/)
 [![Agent Skill](https://img.shields.io/badge/Agent_Skill-skills%2Fnsh--miuix-8B5CF6)](skills/nsh-miuix/SKILL.md)
@@ -38,18 +38,18 @@
 
 ## 核心特性
 
-- **一套安全 Rust 核心，TSX 与 Rust 双栈共享**：全库 `#![forbid(unsafe_code)]`，构建于 `nsh-core 0.9` 与 `nsh-base 0.9` 之上。为 TSX 应用自动生成完整的 TypeScript 类型声明（`.nsh/types/nsh-miuix.d.ts`），同时为纯 Rust 应用提供零开销链式构建器 API（`use nsh_miuix::*`）。
+- **一套安全 Rust 核心，TSX 与 Rust 双栈共享**：全库 `#![forbid(unsafe_code)]`，构建于 `nsh-core 0.10` 与 `nsh-base 0.10` 之上。为 TSX 应用自动生成完整的 TypeScript 类型声明（`.nsh/types/nsh-miuix.d.ts`），同时为纯 Rust 应用提供零开销链式构建器 API（`use nsh_miuix::*`）。
 - **原生 OS4 毛玻璃与渐进光学模糊**：实装硬件级离屏高斯模糊、四向多切片渐进模糊（`ProgressiveBlur`）、`BgEffectSurface` OS2/OS3 动态流光背景、斜向兰伯特高光内描边（`EdgeStroke`），以及单容器跨空间一体形变导航 `GlassNavigationRail`（展开态左侧悬浮栏 ⇄ 收起态顶部居中胶囊）。
 - **解析闭式物理弹簧引擎**：严格按上游 Folme（`ω = 2π / r`, `k = ω²`）与 Compose 阻尼弹簧公式换算，中途打断或反向切换 100% 继承瞬时位置与速度；统一承载 `GlassTransformPopup` 与 `GlassDropdownPopup` 元素自身实时高斯模糊形变。
 - **三层设计令牌与莫奈（Monet）动态取色**：完整覆盖 53 项 Miuix 亮/暗语义 Token（`Colors.kt`）、子树级 `ThemeScope` 覆写、松手弹性缩放 `globalScale`，以及运行时莫奈 HCT 柔和感知色板（`8` 种种子色 × `10` 种 `PaletteStyle` 风格 × `Spec2021 / Spec2025 / Spec2026`）。
 - **580 枚可变字重图标 & 内置完整中文 `MiSans`**：原生解码官方 `miuix-icons-symbol` 矢量轮廓（支持 `wght = 150..700` 连续可变字重），并内置 4 字重完整简体中文 + 拉丁 `MiSans` WOFF2 字库（零系统字体回退）。
-- **内置 Agent Skill 规范包（`skills/nsh-miuix`）**：仓库原生附带 AI 编程代理技能包，支持 Claude Code、Codex、Cursor、Gemini 等工具一键加载并自然学习 `ThemeScope`、50+ 组件 Props/事件签名、三层设计令牌、莫奈动态取色与 NSH 0.9 最佳实践，无需手写冗长提示词。
+- **内置 Agent Skill 规范包（`skills/nsh-miuix`）**：仓库原生附带 AI 编程代理技能包，支持 Claude Code、Codex、Cursor、Gemini 等工具一键加载并自然学习 `ThemeScope`、50+ 组件 Props/事件签名、三层设计令牌、莫奈动态取色与 NSH 0.10 最佳实践，无需手写冗长提示词。
 
 ---
 
 ## 模块映射（1:1 对齐上游架构）
 
-上游 Compose Multiplatform 将 Miuix 拆分为多个 Gradle 子模块；`nsh-miuix` 将全套能力整合为 **单一 `nshm` 原生模块**，并利用 `nsh 0.9` 分片注册表按需裁剪：
+上游 Compose Multiplatform 将 Miuix 拆分为多个 Gradle 子模块；`nsh-miuix` 将全套能力整合为 **单一 `nshm` 原生模块**，并利用 `nsh 0.10` 分片注册表按需裁剪：
 
 | 上游模块 | `nsh-miuix` 对应实现 | 功能说明 |
 | :--- | :--- | :--- |

@@ -169,4 +169,4 @@ pub fn ShellDemo() -> impl IntoElement {
 | `NavStack` | `open`、`transitionStyle`（`"miuix" \| "aosp" \| "expansion"`）、`enableCornerClip`、`enableDim`、`blockInputDuringTransition`、`enableSwipeBack`、`base`、`onSwipeBack`、`onExitComplete` |
 | `TabDeck` / `TabPane` | `TabDeck`: `active`、`snap`、`userScroll`、`gestureMode`（`"default" \| "crossAxis"`）、`onChange({ value })`；`TabPane`: `value`、`swipeable` |
 | `TabRow` / `Tab` | `TabRow`: `value`、`contour`、`variant`（`"default" \| "contour" \| "glass" \| "glassNeutral" \| "glassSegmented"`）、`scrollable`、`onChange({ value })`；`Tab`: `value`、`disabled` |
-| `BreadcrumbBar` | `items`（`{ label, path? }[]`）、`highlightIndex`、`variant`（`"capsule" \| "plain"`）、`disabled`、`onSelect({ index, path })` |
+| `BreadcrumbBar` | `items`（`{ label, path? }[]`）、`highlightIndex`、`variant`（`"capsule" \| "plain"`）、`disabled`、`fadingEdgeLength`（默认 `20`）、`onSelect({ index, path })` |

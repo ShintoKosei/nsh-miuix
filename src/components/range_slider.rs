@@ -184,15 +184,17 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
     effect(move || {
         let s_prop = props.start.get();
         let e_prop = props.end.get();
-        if !is_dragging.get_untracked()
-            && let (Some(s), Some(e)) = (s_prop, e_prop)
-        {
-            let lo = min.get_untracked();
-            let hi = max.get_untracked();
-            let s = s.clamp(lo, hi);
-            let e = e.clamp(lo, hi);
-            live.set((s.min(e), s.max(e)));
-        }
+        untracked(|| {
+            if !is_dragging.get_untracked()
+                && let (Some(s), Some(e)) = (s_prop, e_prop)
+            {
+                let lo = min.get_untracked();
+                let hi = max.get_untracked();
+                let s = s.clamp(lo, hi);
+                let e = e.clamp(lo, hi);
+                live.set((s.min(e), s.max(e)));
+            }
+        });
     });
 
     let current_range = move || {
@@ -392,20 +394,20 @@ pub fn RangeSlider(props: RangeSliderProps, cx: Scope<RangeSliderEvent>) -> impl
     effect(move || {
         let ns = start_frac_memo.get();
         let ne = end_frac_memo.get();
-        if first_range.get() {
-            first_range.replace(false);
-            display_s.set(ns);
-            display_e.set(ne);
-            let _ = s_ch.try_with(|c| c.snap(ns));
-            let _ = e_ch.try_with(|c| c.snap(ne));
-            return;
-        }
-        let _ps = last_s.get();
-        let _pe = last_e.get();
-        last_s.replace(ns);
-        last_e.replace(ne);
-        let laid_out = track_w_sig.get_untracked() > 1.0;
         untracked(|| {
+            if first_range.get() {
+                first_range.replace(false);
+                display_s.set(ns);
+                display_e.set(ne);
+                let _ = s_ch.try_with(|c| c.snap(ns));
+                let _ = e_ch.try_with(|c| c.snap(ne));
+                return;
+            }
+            let _ps = last_s.get();
+            let _pe = last_e.get();
+            last_s.replace(ns);
+            last_e.replace(ne);
+            let laid_out = track_w_sig.get_untracked() > 1.0;
             if !laid_out || reduce_motion() {
                 range_driver.stop();
                 let _ = s_ch.try_with(|c| c.snap(ns));

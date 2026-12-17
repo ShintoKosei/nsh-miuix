@@ -560,45 +560,48 @@ pub fn ColorPicker(props: ColorPickerProps, cx: Scope<ColorPickerEvent>) -> impl
     // Sync external controlled `value` into channels without clobbering hue at black/white.
     let controlled = props.value;
     effect(move || {
-        if let Some(ext) = controlled.get()
-            && let Some((r, g, b, a)) = parse_css_rgba(&ext)
-        {
-            let cur_rgb = channels_to_rgb(
-                space,
-                ch0.get_untracked(),
-                ch1.get_untracked(),
-                ch2.get_untracked(),
-            );
-            let cur_a = (alpha.get_untracked() * 255.0).round() as u8;
-            if cur_rgb != (r, g, b) || cur_a != a {
-                let (n0, n1, n2) = rgb_to_channels(space, r, g, b);
-                match space {
-                    ColorSpace::Hsv | ColorSpace::Okhsv => {
-                        if n1 > 1e-3 && n2 > 1e-3 {
-                            ch0.set(n0);
+        let ext = controlled.get();
+        untracked(|| {
+            if let Some(ext) = ext
+                && let Some((r, g, b, a)) = parse_css_rgba(&ext)
+            {
+                let cur_rgb = channels_to_rgb(
+                    space,
+                    ch0.get_untracked(),
+                    ch1.get_untracked(),
+                    ch2.get_untracked(),
+                );
+                let cur_a = (alpha.get_untracked() * 255.0).round() as u8;
+                if cur_rgb != (r, g, b) || cur_a != a {
+                    let (n0, n1, n2) = rgb_to_channels(space, r, g, b);
+                    match space {
+                        ColorSpace::Hsv | ColorSpace::Okhsv => {
+                            if n1 > 1e-3 && n2 > 1e-3 {
+                                ch0.set(n0);
+                            }
+                            ch1.set(n1);
+                            ch2.set(n2);
                         }
-                        ch1.set(n1);
-                        ch2.set(n2);
-                    }
-                    ColorSpace::Oklch => {
-                        if n2 > 1e-3 {
-                            ch0.set(n0);
+                        ColorSpace::Oklch => {
+                            if n2 > 1e-3 {
+                                ch0.set(n0);
+                            }
+                            ch1.set(n1);
+                            ch2.set(n2);
                         }
-                        ch1.set(n1);
-                        ch2.set(n2);
+                        ColorSpace::Oklab => {
+                            ch0.set(n0);
+                            ch1.set(n1);
+                            ch2.set(n2);
+                        }
                     }
-                    ColorSpace::Oklab => {
-                        ch0.set(n0);
-                        ch1.set(n1);
-                        ch2.set(n2);
+                    alpha.set(f32::from(a) / 255.0);
+                    if !hex_focused.get_untracked() {
+                        hex_draft.set(format_argb_upper(r, g, b, a));
                     }
-                }
-                alpha.set(f32::from(a) / 255.0);
-                if !hex_focused.get_untracked() {
-                    hex_draft.set(format_argb_upper(r, g, b, a));
                 }
             }
-        }
+        });
     });
 
     let current_bytes = move || {

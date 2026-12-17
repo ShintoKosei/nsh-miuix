@@ -79,6 +79,9 @@ pub struct BreadcrumbBarProps {
     /// Disables activating segments while keeping horizontal scrolling enabled.
     #[prop(default)]
     pub disabled: Prop<bool>,
+    /// Horizontal scroll-edge fade length in points (`20.0` default; `<= 0.0` disables fading).
+    #[prop(default = 20.0)]
+    pub fading_edge_length: Prop<f32>,
 }
 
 /// Events emitted by [`BreadcrumbBar`].
@@ -98,11 +101,15 @@ pub fn BreadcrumbBar(props: BreadcrumbBarProps, cx: Scope<BreadcrumbBarEvent>) -
     let highlight_index = props.highlight_index;
     let variant = props.variant;
     let disabled = props.disabled;
+    let fading_edge_length = props.fading_edge_length;
     let font_size = move || t.length(TEXT_BODY2);
 
     scroll()
         .horizontal()
         .scrollbar(false)
+        .fading_edge_length(move || {
+            nsh_core::FadingEdge::both(px(fading_edge_length.get().max(0.0) * t.scale_factor()))
+        })
         .w_full()
         .child(dynamic(move || {
             let list = items.get();

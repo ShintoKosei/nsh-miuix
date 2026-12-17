@@ -1,6 +1,6 @@
 # 全平台构建与分发
 
-`nsh-miuix` 以单一安全 Rust `nshm` 原生模块运行于 **Native Shell (NSH) 0.9**，同一套业务代码即可透明打包输出全部六大桌面、移动与 Web 目标平台，并兼容社区鸿蒙适配层。
+`nsh-miuix` 以单一安全 Rust `nshm` 原生模块运行于 **Native Shell (NSH) 0.10**，同一套业务代码即可透明打包输出全部六大桌面、移动与 Web 目标平台，并兼容社区鸿蒙适配层。
 
 ## 支持目标与 Release 产物规范（共 22 项标准附件）
 
@@ -46,9 +46,9 @@ nsh package --target linux --format appimage -o out-appimage
 ```
 
 ```sh [macOS / iOS]
-# macOS Apple Silicon 与 Intel 双架构
-nsh package --target macos --arch arm64 -o out-macos-arm64
-nsh package --target macos --arch x86_64 -o out-macos-x64
+# macOS Apple Silicon 与 Intel 双架构（NSH 0.10+ 需显式传入 `--sign -` 写入 ad-hoc 签名）
+nsh package --target macos --arch arm64 --sign - -o out-macos-arm64
+nsh package --target macos --arch x86_64 --sign - -o out-macos-x64
 
 # iOS 未签名 .app（打包为 Payload/*.app -> -unsigned.ipa，支持 TrollStore / SideStore / LiveContainer）
 nsh component add ios
@@ -77,4 +77,4 @@ nsh package --target web -o out-web
 
 ## HarmonyOS（鸿蒙）社区兼容说明
 
-`nsh-miuix` 全库严格遵守 `#![forbid(unsafe_code)]`，组件层完全构建于标准的 `nsh-core` / `nsh-base` 跨平台原语之上，零平台硬编码 FFI。社区维护的 `nsh-platform-harmonyos` 平台后端实现 NSH 0.9 宿主 trait 后，可直接无缝运行 `nsh-miuix` 及其全套组件。
+`nsh-miuix` 全库严格遵守 `#![forbid(unsafe_code)]`，组件层完全构建于标准的 `nsh-core` / `nsh-base` 跨平台原语之上，零平台硬编码 FFI。社区维护的 `nsh-platform-harmonyos` 平台后端实现 NSH 0.10 宿主 trait 后，可直接无缝运行 `nsh-miuix` 及其全套组件。

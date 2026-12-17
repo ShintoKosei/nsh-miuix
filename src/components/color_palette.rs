@@ -400,28 +400,31 @@ pub fn ColorPalette(props: ColorPaletteProps, cx: Scope<ColorPaletteEvent>) -> i
     // Sync controlled `value` prop into internal visual state.
     let controlled_value = props.value;
     effect(move || {
-        if let Some(ext) = controlled_value.get()
-            && let Some((r, g, b, a)) = parse_hex_rgba(&ext, false)
-        {
-            let cur_rgb = sel_rgb.get_untracked();
-            let cur_a = (sel_alpha.get_untracked() * 255.0).round() as u8;
-            if cur_rgb != (r, g, b) || cur_a != a {
-                sel_rgb.set((r, g, b));
-                sel_alpha.set(f32::from(a) / 255.0);
-                sel_cell.set(nearest_cell(
-                    r,
-                    g,
-                    b,
-                    rows,
-                    hue_cols,
-                    include_gray,
-                    gray_start,
-                ));
-                if !hex_focused.get_untracked() {
-                    hex_draft.set(format_argb_upper(r, g, b, a));
+        let ext = controlled_value.get();
+        untracked(|| {
+            if let Some(ext) = ext
+                && let Some((r, g, b, a)) = parse_hex_rgba(&ext, false)
+            {
+                let cur_rgb = sel_rgb.get_untracked();
+                let cur_a = (sel_alpha.get_untracked() * 255.0).round() as u8;
+                if cur_rgb != (r, g, b) || cur_a != a {
+                    sel_rgb.set((r, g, b));
+                    sel_alpha.set(f32::from(a) / 255.0);
+                    sel_cell.set(nearest_cell(
+                        r,
+                        g,
+                        b,
+                        rows,
+                        hue_cols,
+                        include_gray,
+                        gray_start,
+                    ));
+                    if !hex_focused.get_untracked() {
+                        hex_draft.set(format_argb_upper(r, g, b, a));
+                    }
                 }
             }
-        }
+        });
     });
 
     let emit_color = move |r: u8, g: u8, b: u8, alpha_f: f32| {

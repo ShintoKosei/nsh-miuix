@@ -155,15 +155,15 @@ fn track_determinate_progress(
         if is_looping.get() {
             return;
         }
-        if first_val.get() {
-            first_val.replace(false);
-            last_val.replace(target);
-            last_emitted.replace(target);
-            display_frac.set(target);
-            let _ = frac_ch.try_with(|c| c.snap(target));
-            return;
-        }
         untracked(|| {
+            if first_val.get() {
+                first_val.replace(false);
+                last_val.replace(target);
+                last_emitted.replace(target);
+                display_frac.set(target);
+                let _ = frac_ch.try_with(|c| c.snap(target));
+                return;
+            }
             let prev = last_val.get();
             let delta = target - prev;
             let cur_time = now();
@@ -281,6 +281,7 @@ pub fn ProgressIndicator(props: ProgressIndicatorProps, _cx: Scope<NoEvent>) -> 
                             max: Some(100.0),
                             now: Some(pct),
                             text: Some(format!("{}%", pct.round() as i32).into()),
+                            ..Default::default()
                         }
                     })
                 })
@@ -488,6 +489,7 @@ pub fn ProgressIndicator(props: ProgressIndicatorProps, _cx: Scope<NoEvent>) -> 
                             max: Some(100.0),
                             now: Some(pct),
                             text: Some(format!("{}%", pct.round() as i32).into()),
+                            ..Default::default()
                         }
                     })
                 })
