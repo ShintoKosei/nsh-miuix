@@ -2,7 +2,7 @@
 
 ## 核心架构原则
 
-1. **一套 Rust 核心同时服务 TSX 与 Rust。** 每个组件位于 `src/components/<name>.rs`，在 `src/lib.rs` 中重导出，并以独立分号语句注册在 `#[native_module("nsh-miuix")]` 内（启用 `nsh-macros 0.10.0` 分片编译与 `.d.ts` 自动生成）。
+1. **一套 Rust 核心同时服务 TSX 与 Rust。** 每个组件位于 `src/components/<name>.rs`，在 `src/lib.rs` 中重导出，并以独立分号语句注册在 `#[native_module("nsh-miuix")]` 内（启用 `nsh-macros 0.10.1` 分片编译与 `.d.ts` 自动生成）。
 2. **复用 `nsh-base` 无障碍与交互原语。** 交互控件均封装对应的 `nsh_base` 基础组件（`button`、`switch`、`checkbox`、`radio_group`/`radio`、`tabs`/`tab`、`slider`、`select`、`dialog`、`sheet`、`toast`、`scrollbar`、`tooltip`、`popover`）及 `nsh_core::element::input`，确保键盘导航、焦点管理、Escape/外部点击关闭与读屏语义完整一致。
 3. **零硬编码颜色字面量。** 所有颜色、圆角、间距与字号必须通过 `crate::theme::theme()` 响应式读取。
 4. **浮层 Portal 继承 `ThemeScope`。** `Dialog`、`BottomSheet`、`DropdownMenu`、`DropdownPreference` 与 `SpinnerPreference` 均通过 `capture_scope()` 捕获外层作用域并在 Portal 中重注入，保证局部浅/深色、莫奈色板与缩放倍率一致生效。

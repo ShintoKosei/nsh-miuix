@@ -24,22 +24,22 @@ include = [
 [lib]
 path = "src/lib.rs"
 
-# Keep NSH crates on the 0.10 caret line so apps built by any `nsh` 0.10.x CLI
+# Keep NSH crates on the 0.10 caret line (>= 0.10.1) so apps built by any `nsh` 0.10.x CLI
 # resolve one shared `nsh-core` and `nsh-base`.
 [dependencies]
-nsh-core = { version = "0.10" }
+nsh-core = { version = "0.10.1" }
 # All core UI primitives (Button, Input, Switch, Checkbox, Radio, Tabs, Slider,
 # Select, Dialog, Sheet, Menu, Toast, etc.) remain enabled with default-features = false;
 # disabling defaults only omits optional heavy subsystems (editor, highlight, plot,
 # rich-editor, term).
-nsh-base = { version = "0.10", default-features = false }
+nsh-base = { version = "0.10.1", default-features = false }
 log = "0.4"
 serde_json = "1"
 
 [dev-dependencies]
-nsh-core = { version = "0.10", features = ["declarations"] }
-nsh-engine = { version = "0.10", default-features = false }
-nsh-testing = { version = "0.10", default-features = false }
+nsh-core = { version = "0.10.1", features = ["declarations"] }
+nsh-engine = { version = "0.10.1", default-features = false }
+nsh-testing = { version = "0.10.1", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"

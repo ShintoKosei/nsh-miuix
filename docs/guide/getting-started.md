@@ -3,7 +3,7 @@
 `nsh-miuix` brings the Xiaomi HyperOS 4 / Miuix design language to **[Native Shell (NSH) 0.10](https://nsh.dev)**. Every component is implemented once in safe Rust (`unsafe_code = "forbid"`) and exposed simultaneously to **TSX** and **pure Rust** applications through `#[native_module("nsh-miuix")]`.
 
 - **Supported Targets**: **Windows** (Win32 / Direct2D / GPUI) · **Linux** (GTK 4) · **macOS** (AppKit `arm64` & `x86_64`) · **iOS** (`arm64`) · **Android** (`arm64-v8a`, `armeabi-v7a`, `x86_64`) · **Web** (`wasm32` static site)
-- **Toolchain Baseline**: Rust `1.97+`, `nsh 0.10.0+`
+- **Toolchain Baseline**: Rust `1.97+`, `nsh 0.10.1+`
 
 ## 1. Install Native Shell CLI
 
@@ -23,7 +23,7 @@ Verify your installation:
 
 ```sh
 nsh --version
-# nsh 0.10.0+
+# nsh 0.10.1+
 ```
 
 ## 2. Add `nsh-miuix` to Your App
@@ -43,8 +43,8 @@ nsh add --path ../nsh-miuix
 
 ```toml [Pure Rust App (Cargo.toml)]
 [dependencies]
-nsh-core = "0.10"
-nsh-base = { version = "0.10", default-features = false }
+nsh-core = "0.10.1"
+nsh-base = { version = "0.10.1", default-features = false }
 nsh-miuix = "0.2"
 # Or from GitHub:
 # nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }

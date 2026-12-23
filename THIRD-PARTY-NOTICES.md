@@ -22,7 +22,7 @@ bundles, or references the following open-source projects and assets:
     `IconPage.kt`, `ColorPage.kt`, `TextStylePage.kt`, `SettingsPage.kt`).
 
 ## Native Shell (`longbridge/nsh`)
-- **Version**: `0.10.0`
+- **Version**: `0.10.1`
 - **Source**: https://github.com/longbridge/nsh
 - **License**: Apache-2.0
 - **Usage**: Core runtime crates (`nsh-core`, `nsh-base`, `nsh-engine`,

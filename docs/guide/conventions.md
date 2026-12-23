@@ -2,7 +2,7 @@
 
 ## Architectural Rules
 
-1. **One Rust implementation for TSX and Rust.** Every component lives in `src/components/<name>.rs`, is re-exported from `src/lib.rs`, and is registered as a standalone statement inside `#[native_module("nsh-miuix")]` (enabling `nsh-macros 0.10.0` per-component split registration and automatic `.d.ts` generation).
+1. **One Rust implementation for TSX and Rust.** Every component lives in `src/components/<name>.rs`, is re-exported from `src/lib.rs`, and is registered as a standalone statement inside `#[native_module("nsh-miuix")]` (enabling `nsh-macros 0.10.1` per-component split registration and automatic `.d.ts` generation).
 2. **Wrap `nsh-base` for accessible behavior.** Interactive controls wrap their `nsh_base` counterpart (`button`, `switch`, `checkbox`, `radio_group`/`radio`, `tabs`/`tab`, `slider`, `select`, `dialog`, `sheet`, `toast`, `scrollbar`, `tooltip`, `popover`) and `nsh_core::element::input` for keyboard navigation, focus management, Escape/outside-press dismissal, and ARIA/UIA roles.
 3. **Zero hardcoded color literals.** All colors, radii, spacing, and typography sizes resolve reactively through `crate::theme::theme()` tokens declared via `tokens!`.
 4. **Portal `ThemeScope` inheritance.** Overlays (`Dialog`, `BottomSheet`, `DropdownMenu`, `DropdownPreference`, `SpinnerPreference`) capture the enclosing scope via `capture_scope()` and re-provide it inside their portal so subtree light/dark overrides, Monet palettes, and density scale stay synchronized.

@@ -3,7 +3,7 @@
 `nsh-miuix` 将小米 HyperOS 4 / Miuix 设计语言 1:1 引入 **[Native Shell (NSH) 0.10](https://nsh.dev)**。全部组件均由纯安全 Rust（`unsafe_code = "forbid"`）一次性编写，并通过 `#[native_module("nsh-miuix")]` 同时暴露给 **TSX** 与 **纯 Rust** 应用。
 
 - **支持平台**：**Windows**（Win32 / Direct2D）· **Linux**（GTK 4）· **macOS**（AppKit `arm64` & `x86_64`）· **iOS**（`arm64`）· **Android**（`arm64-v8a` / `armeabi-v7a` / `x86_64`）· **Web**（`wasm32` 静态站点）
-- **工具链基线**：Rust `1.97+`，`nsh 0.10.0+`
+- **工具链基线**：Rust `1.97+`，`nsh 0.10.1+`
 
 ## 1. 安装 Native Shell CLI
 
@@ -23,7 +23,7 @@ irm https://nsh.dev/install.ps1 | iex
 
 ```sh
 nsh --version
-# nsh 0.10.0+
+# nsh 0.10.1+
 ```
 
 ## 2. 将 `nsh-miuix` 添加到应用
@@ -43,8 +43,8 @@ nsh add --path ../nsh-miuix
 
 ```toml [纯 Rust 应用 (Cargo.toml)]
 [dependencies]
-nsh-core = "0.10"
-nsh-base = { version = "0.10", default-features = false }
+nsh-core = "0.10.1"
+nsh-base = { version = "0.10.1", default-features = false }
 nsh-miuix = "0.2"
 # 或使用 Git 源：
 # nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
