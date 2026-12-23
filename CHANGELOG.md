@@ -2,6 +2,28 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.2.1] - 2026-12-24
+
+[English](#en-v021) · [简体中文](#zh-v021)
+
+---
+
+<a id="en-v021"></a>
+
+### 🌍 English
+
+- Upgraded Native Shell baseline and crate dependencies (`nsh-core`, `nsh-base`, `nsh-engine`, `nsh-testing`, `nsh-macros`) to `v0.10.1` for ~190 cross-platform runtime, rendering, high-DPI, and diagnostic fixes.
+- Updated `THIRD-PARTY-NOTICES.md`, `AGENTS.md`, Gallery license metadata, and bilingual documentation toolchain references to `nsh 0.10.1+`, achieving zero reactive diagnostics across all Gallery E2E suites.
+
+---
+
+<a id="zh-v021"></a>
+
+### 🇨🇳 简体中文
+
+- 升级 Native Shell 工具链与全套核心依赖（`nsh-core`、`nsh-base`、`nsh-engine`、`nsh-testing`、`nsh-macros`）至 `v0.10.1`，合入约 190 项跨平台运行时、渲染、高 DPI 与诊断修复。
+- 同步 `THIRD-PARTY-NOTICES.md`、`AGENTS.md`、Gallery 许可元数据及双语文档基线至 `nsh 0.10.1+`，全套 Gallery 端到端测试实现零响应式诊断告警通过。
+
 ## [v0.2.0] - 2026-12-17
 
 [English](#en-v020) · [简体中文](#zh-v020)
