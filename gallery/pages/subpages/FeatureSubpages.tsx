@@ -293,34 +293,23 @@ function lerpHex(a: string, b: string, t: number): string {
   return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${bl.toString(16).padStart(2, "0")}`;
 }
 
-function sampleTriGradient(stops: readonly [string, string, string], t: number): string {
-  const c = Math.max(0, Math.min(1, t));
-  return c <= 0.5
-    ? lerpHex(stops[0], stops[1], c * 2)
-    : lerpHex(stops[1], stops[2], (c - 0.5) * 2);
-}
-
 function GradientTextLine(props: {
   text: string;
   stops: readonly [string, string, string];
   opacity?: number;
 }) {
-  const chars = Array.from(props.text);
-  const denom = Math.max(1, chars.length - 1);
   return (
-    <View
-      class="flex-row items-center justify-center"
+    <MiuixText
+      class="text-[32px] font-black leading-[40px]"
+      weight="bold"
+      gradientFrom={props.stops[0]}
+      gradientVia={props.stops[1]}
+      gradientTo={props.stops[2]}
+      gradientAngle={90}
       style={{ opacity: props.opacity ?? 1 }}
     >
-      {chars.map((ch, idx) => (
-        <Text
-          class="text-[32px] font-black leading-[40px]"
-          style={{ color: sampleTriGradient(props.stops, idx / denom) }}
-        >
-          {ch === " " ? "\u00A0" : ch}
-        </Text>
-      ))}
-    </View>
+      {props.text}
+    </MiuixText>
   );
 }
 
@@ -2554,7 +2543,7 @@ export function AboutSubpage(props: { state: GalleryState; covered?: () => boole
           }}
         >
           <MiuixText textType="body2" tone="muted">
-            {`v${appInfo().version ?? "0.2.1"}`}
+            {`v${appInfo().version ?? "0.3.0"}`}
           </MiuixText>
         </View>
       </View>
@@ -2674,7 +2663,7 @@ const THIRD_PARTY_LICENSES = [
   },
   {
     name: "longbridge/nsh",
-    version: "0.10.1",
+    version: "0.11.1",
     license: "Apache-2.0",
     url: "https://github.com/longbridge/nsh",
   },

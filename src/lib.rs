@@ -14,6 +14,7 @@ pub mod foundation;
 pub mod theme;
 
 pub use nsh_base::{OpenChangeReason, SelectItem, SelectValue};
+pub use nsh_core::SharedResize;
 use nsh_core::prelude::*;
 
 pub use crate::{

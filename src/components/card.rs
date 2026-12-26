@@ -165,6 +165,11 @@ pub struct CardProps {
     pub shared_element: Prop<Option<SharedString>>,
     /// Shared container bounds key for cross-screen container morphs (`nsh 0.10.0+`).
     pub shared_bounds: Prop<Option<SharedString>>,
+    /// Shared element scope isolating keys within a named namespace (`nsh 0.11+`).
+    pub shared_scope: Prop<Option<SharedString>>,
+    /// How content follows bounds during a shared-element transition (`"layout"`, `"clip"`, or `"scale"`; `nsh 0.11+`).
+    #[prop(default)]
+    pub shared_resize: Prop<nsh_core::SharedResize>,
     /// Child content inside the card.
     pub children: Prop<Children>,
 }
@@ -413,6 +418,8 @@ pub fn Card(props: CardProps, cx: Scope<CardEvent>) -> impl IntoElement {
 
     let shared_el = props.shared_element;
     let shared_bd = props.shared_bounds;
+    let shared_sc = props.shared_scope;
+    let shared_rs = props.shared_resize;
     let root = root
         .shared_element(move || {
             shared_el
@@ -424,6 +431,12 @@ pub fn Card(props: CardProps, cx: Scope<CardEvent>) -> impl IntoElement {
                 .get()
                 .map(|s| std::sync::Arc::<str>::from(s.as_ref()))
         })
+        .shared_scope(move || {
+            shared_sc
+                .get()
+                .map(|s| std::sync::Arc::<str>::from(s.as_ref()))
+        })
+        .shared_resize(move || shared_rs.get())
         .shared_transition(move || {
             let has_key = shared_el.get().is_some() || shared_bd.get().is_some();
             (has_key && !reduce_motion()).then_some(nsh_core::LayoutTransition::spring(

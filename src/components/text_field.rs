@@ -111,6 +111,7 @@ pub fn TextField(props: TextFieldProps, cx: Scope<TextFieldEvent>) -> impl IntoE
     let focused = signal(false);
     let internal_text = signal(props.default_value.get_untracked());
     let disabled = props.disabled;
+    let masked = props.masked;
     let size = props.size;
     let label = props.label;
     let use_label_as_placeholder = props.use_label_as_placeholder;
@@ -280,7 +281,8 @@ pub fn TextField(props: TextFieldProps, cx: Scope<TextFieldEvent>) -> impl IntoE
         .font_family(miuix_input_font_family())
         .font_weight(FontWeight::NORMAL)
         .disabled(disabled)
-        .masked(props.masked)
+        .masked(masked)
+        .auto_correct(move || !masked.get())
         .on_focus(move || focused.set(true))
         .on_blur(move || focused.set(false))
         .on_change(update_text)

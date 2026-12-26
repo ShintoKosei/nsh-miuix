@@ -17,7 +17,7 @@ use std::{
 };
 
 use nsh_core::{
-    Filter, MountItem, NodeId, Size as Viewport, ViewStyle,
+    AttributedText, Color, Filter, GradientKind, MountItem, NodeId, Size as Viewport, ViewStyle,
     animation::{AnimationOp, Composite, Driver},
     geometry::Edges,
     platform::Os,
@@ -27,12 +27,12 @@ use nsh_core::{
 use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
     BottomSheetEvent, BreadcrumbItem, CardPressFeedback, IconName, NavTransitionStyle,
-    ProgressVariant, ScrollAreaOrientation, arrow_preference, bottom_sheet, breadcrumb_bar, button,
-    card, color_palette, dialog,
+    ProgressVariant, ScrollAreaOrientation, SharedResize, arrow_preference, bottom_sheet,
+    breadcrumb_bar, button, card, color_palette, dialog,
     foundation::motion::{FrameDriver, SpringChannel, SpringSpec},
-    icon, icon_button, interaction_haptic_count, nav_stack, number_picker, progress_indicator,
-    reset_interaction_haptic_count, scroll_area, surface, switch, switch_preference, tab_deck,
-    tab_pane, theme_scope, tooltip, top_app_bar,
+    icon, icon_button, interaction_haptic_count, miuix_text, nav_stack, number_picker,
+    progress_indicator, reset_interaction_haptic_count, scroll_area, surface, switch,
+    switch_preference, tab_deck, tab_pane, theme_scope, tooltip, top_app_bar,
 };
 use nsh_testing::{DragOptions, TouchAction, TouchPointer};
 
@@ -1658,4 +1658,516 @@ fn card_surface_icon_shared_element_and_shared_bounds_transitions() {
     // Toggle back to verify reverse shared transition settles cleanly without panic.
     app.press("text:Toggle Shared").unwrap();
     app.wait(Duration::from_millis(400)).unwrap();
+}
+
+// ── 8. NSH 0.11.1 Features: MiuixText Gradient/FVS & SharedScope/SharedResize ──
+
+#[component]
+fn Text011Harness() -> impl IntoElement {
+    let mode = signal(0_u8);
+    let blue = Color::rgba(0x34, 0x82, 0xff, 0xff);
+    let violet = Color::rgba(0x8b, 0x5c, 0xf6, 0xff);
+    let coral = Color::rgba(0xff, 0x6b, 0x6b, 0xff);
+    let pink = Color::rgba(0xec, 0x48, 0x99, 0xff);
+
+    theme_scope().surface(true).child(
+        view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .p(px(16.0))
+            .gap(px(10.0))
+            .child(
+                button()
+                    .on_press(move || mode.update(|m| *m = (*m + 1) % 5))
+                    .child(text("Step Text Mode")),
+            )
+            // Plain baseline (opaque text color, no clip, no gradient, normal variation settings).
+            .child(miuix_text().child(text("plain-baseline")))
+            // Static 2-stop gradient (must NOT insert a transparent `via` stop).
+            .child(
+                miuix_text()
+                    .gradient_from(Some(blue))
+                    .gradient_to(Some(coral))
+                    .child(text("static-2stop")),
+            )
+            // Static 3-stop gradient with custom 45 deg angle.
+            .child(
+                miuix_text()
+                    .gradient_from(Some(blue))
+                    .gradient_via(Some(violet))
+                    .gradient_to(Some(pink))
+                    .gradient_angle(Some(45.0))
+                    .child(text("static-3stop")),
+            )
+            // Reactive gradient + bg_clip_text + font_variation_settings across all 5 states.
+            .child(
+                miuix_text()
+                    .bg_clip_text(move || mode.get() == 3)
+                    .gradient_from(move || match mode.get() {
+                        0 | 1 => Some(blue),
+                        _ => None,
+                    })
+                    .gradient_via(move || (mode.get() == 1).then_some(violet))
+                    .gradient_to(move || match mode.get() {
+                        0 => Some(coral),
+                        1 => Some(pink),
+                        _ => None,
+                    })
+                    .gradient_angle(move || (mode.get() == 1).then_some(135.0))
+                    .font_variation_settings(move || match mode.get() {
+                        0 => Some(SharedString::new_static("'wght' 550")),
+                        1 => Some(SharedString::new_static("'wght' 680, 'wdth' 90")),
+                        2 => None,
+                        3 => Some(SharedString::new_static("")),
+                        _ => Some(SharedString::new_static("normal")),
+                    })
+                    .child(text("reactive-text")),
+            ),
+    )
+}
+
+#[test]
+fn miuix_text_gradient_bg_clip_text_and_font_variation_settings() {
+    let styles: Arc<Mutex<HashMap<NodeId, ViewStyle>>> = Arc::new(Mutex::new(HashMap::new()));
+    let texts: Arc<Mutex<HashMap<NodeId, Arc<AttributedText>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let styles_cb = Arc::clone(&styles);
+    let texts_cb = Arc::clone(&texts);
+
+    let mut app = crate::start_headless(manual_config::<Text011Harness>(393.0, 520.0, Os::Ios));
+    app.observe(move |_step, batch| {
+        let mut s_map = styles_cb.lock().unwrap();
+        let mut t_map = texts_cb.lock().unwrap();
+        for item in &batch.items {
+            match item {
+                MountItem::ViewStyle { id, style } => {
+                    s_map.insert(*id, (**style).clone());
+                }
+                MountItem::Text { id, text, .. } => {
+                    t_map.insert(*id, Arc::clone(text));
+                }
+                MountItem::Delete { id } => {
+                    s_map.remove(id);
+                    t_map.remove(id);
+                }
+                _ => {}
+            }
+        }
+    });
+    app.first_render().unwrap();
+
+    let lookup = |label: &str| -> (Option<ViewStyle>, Arc<AttributedText>) {
+        let t_map = texts.lock().unwrap();
+        let (&id, txt) = t_map
+            .iter()
+            .find(|(_, t)| t.text == label)
+            .unwrap_or_else(|| panic!("missing mounted text node `{label}`"));
+        let style = styles.lock().unwrap().get(&id).cloned();
+        (style, Arc::clone(txt))
+    };
+
+    // 1. Plain baseline: opaque text color, no clip, no gradient, normal FVS.
+    let (plain_style, plain_txt) = lookup("plain-baseline");
+    assert!(
+        plain_style
+            .as_ref()
+            .and_then(|s| s.effects.as_ref())
+            .is_none_or(|e| !e.background_clip_text && e.background_images.is_empty()),
+        "Plain MiuixText must not enable backgroundClip or gradients"
+    );
+    assert!(
+        !plain_txt.spans[0].style.color.is_transparent(),
+        "Plain MiuixText must preserve visible foreground color"
+    );
+    assert_eq!(
+        plain_txt.spans[0].style.font_variation_settings.css(),
+        "normal"
+    );
+
+    let blue = Color::rgba(0x34, 0x82, 0xff, 0xff);
+    let violet = Color::rgba(0x8b, 0x5c, 0xf6, 0xff);
+    let coral = Color::rgba(0xff, 0x6b, 0x6b, 0xff);
+    let pink = Color::rgba(0xec, 0x48, 0x99, 0xff);
+
+    // 2. Static 2-stop gradient: auto bg_clip_text + transparent fill + 2 endpoints at 90 deg.
+    let (s2_style, s2_txt) = lookup("static-2stop");
+    let s2_fx = s2_style
+        .as_ref()
+        .and_then(|s| s.effects.as_ref())
+        .expect("static-2stop must carry Effects");
+    assert!(s2_fx.background_clip_text);
+    assert_eq!(s2_fx.background_images.len(), 1);
+    let s2_grad = &s2_fx.background_images[0];
+    assert_eq!(s2_grad.stops.first().unwrap().color, blue);
+    assert_eq!(s2_grad.stops.last().unwrap().color, coral);
+    assert!(
+        !s2_grad.stops.iter().any(|s| s.color == violet),
+        "2-stop gradient must not contain an unset `via` stop"
+    );
+    assert!(
+        s2_grad.stops.iter().all(|s| !s.color.is_transparent()),
+        "2-stop gradient must not insert a transparent midpoint stop; stops={:?}",
+        s2_grad.stops
+    );
+    assert!(
+        matches!(
+            s2_grad.kind,
+            GradientKind::Linear { angle } if (angle.0 - deg(90.0).0).abs() < 1e-3
+        ),
+        "default gradient_angle must be 90 deg, got {:?}",
+        s2_grad.kind
+    );
+    assert!(s2_txt.spans[0].style.color.is_transparent());
+
+    // 3. Static 3-stop gradient: includes exact `via` stop at 45 deg.
+    let (s3_style, s3_txt) = lookup("static-3stop");
+    let s3_fx = s3_style
+        .as_ref()
+        .and_then(|s| s.effects.as_ref())
+        .expect("static-3stop must carry Effects");
+    assert!(s3_fx.background_clip_text);
+    assert_eq!(s3_fx.background_images.len(), 1);
+    let s3_grad = &s3_fx.background_images[0];
+    assert_eq!(s3_grad.stops.first().unwrap().color, blue);
+    assert!(
+        s3_grad.stops.iter().any(|s| s.color == violet),
+        "3-stop gradient must contain midpoint `via` color; stops={:?}",
+        s3_grad.stops
+    );
+    assert_eq!(s3_grad.stops.last().unwrap().color, pink);
+    assert!(s3_grad.stops.iter().all(|s| !s.color.is_transparent()));
+    assert!(
+        matches!(
+            s3_grad.kind,
+            GradientKind::Linear { angle } if (angle.0 - deg(45.0).0).abs() < 1e-3
+        ),
+        "custom gradient_angle(45.0) must apply, got {:?}",
+        s3_grad.kind
+    );
+    assert!(s3_txt.spans[0].style.color.is_transparent());
+
+    // 4. Reactive mode 0: 2-stop gradient + font_variation_settings = Some("'wght' 550").
+    let (r0_style, r0_txt) = lookup("reactive-text");
+    let r0_fx = r0_style
+        .as_ref()
+        .and_then(|s| s.effects.as_ref())
+        .expect("mode 0 Effects");
+    assert!(r0_fx.background_clip_text);
+    assert_eq!(r0_fx.background_images.len(), 1);
+    let r0_grad = &r0_fx.background_images[0];
+    assert_eq!(r0_grad.stops.first().unwrap().color, blue);
+    assert_eq!(r0_grad.stops.last().unwrap().color, coral);
+    assert!(!r0_grad.stops.iter().any(|s| s.color == violet));
+    assert!(r0_grad.stops.iter().all(|s| !s.color.is_transparent()));
+    assert!(r0_txt.spans[0].style.color.is_transparent());
+    assert_eq!(
+        r0_txt.spans[0].style.font_variation_settings.css(),
+        "\"wght\" 550"
+    );
+    assert_eq!(
+        r0_txt.spans[0].style.font_variation_settings.axes(),
+        &[(*b"wght", 550.0)]
+    );
+
+    // 5. Reactive mode 1: switches to 3-stop gradient at 135 deg + 2 variation axes.
+    app.press("text:Step Text Mode").unwrap();
+    let (r1_style, r1_txt) = lookup("reactive-text");
+    let r1_fx = r1_style
+        .as_ref()
+        .and_then(|s| s.effects.as_ref())
+        .expect("mode 1 Effects");
+    assert!(r1_fx.background_clip_text);
+    assert_eq!(r1_fx.background_images.len(), 1);
+    let r1_grad = &r1_fx.background_images[0];
+    assert_eq!(r1_grad.stops.first().unwrap().color, blue);
+    assert!(r1_grad.stops.iter().any(|s| s.color == violet));
+    assert_eq!(r1_grad.stops.last().unwrap().color, pink);
+    assert!(r1_grad.stops.iter().all(|s| !s.color.is_transparent()));
+    assert!(matches!(
+        r1_grad.kind,
+        GradientKind::Linear { angle } if (angle.0 - deg(135.0).0).abs() < 1e-3
+    ));
+    assert!(r1_txt.spans[0].style.color.is_transparent());
+    let r1_axes = r1_txt.spans[0].style.font_variation_settings.axes();
+    assert!(r1_axes.contains(&(*b"wght", 680.0)));
+    assert!(r1_axes.contains(&(*b"wdth", 90.0)));
+
+    // 6. Reactive mode 2: clears gradient and resets font_variation_settings to None -> "normal".
+    app.press("text:Step Text Mode").unwrap();
+    let (r2_style, r2_txt) = lookup("reactive-text");
+    assert!(
+        r2_style
+            .as_ref()
+            .and_then(|s| s.effects.as_ref())
+            .is_none_or(|e| !e.background_clip_text && e.background_images.is_empty()),
+        "Clearing gradient props must disable backgroundClip and remove gradient stops"
+    );
+    assert!(!r2_txt.spans[0].style.color.is_transparent());
+    assert_eq!(
+        r2_txt.spans[0].style.font_variation_settings.css(),
+        "normal"
+    );
+    assert!(
+        r2_txt.spans[0]
+            .style
+            .font_variation_settings
+            .axes()
+            .is_empty()
+    );
+
+    // 7. Reactive mode 3: explicit bg_clip_text(true) without stops + empty string FVS -> "normal".
+    app.press("text:Step Text Mode").unwrap();
+    let (r3_style, r3_txt) = lookup("reactive-text");
+    let r3_fx = r3_style
+        .as_ref()
+        .and_then(|s| s.effects.as_ref())
+        .expect("mode 3 Effects");
+    assert!(r3_fx.background_clip_text);
+    assert!(r3_fx.background_images.is_empty());
+    assert!(r3_txt.spans[0].style.color.is_transparent());
+    assert_eq!(
+        r3_txt.spans[0].style.font_variation_settings.css(),
+        "normal"
+    );
+
+    // 8. Reactive mode 4: plain text + explicit "normal" FVS reset.
+    app.press("text:Step Text Mode").unwrap();
+    let (r4_style, r4_txt) = lookup("reactive-text");
+    assert!(
+        r4_style
+            .as_ref()
+            .and_then(|s| s.effects.as_ref())
+            .is_none_or(|e| !e.background_clip_text && e.background_images.is_empty())
+    );
+    assert!(!r4_txt.spans[0].style.color.is_transparent());
+    assert_eq!(
+        r4_txt.spans[0].style.font_variation_settings.css(),
+        "normal"
+    );
+}
+
+#[component]
+fn SharedScopeResizeHarness() -> impl IntoElement {
+    let expanded = signal(false);
+    let cross_scope = signal(false);
+
+    theme_scope().surface(true).child(
+        view()
+            .w_full()
+            .h_full()
+            .flex_col()
+            .p(px(16.0))
+            .gap(px(12.0))
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(8.0))
+                    .child(
+                        button()
+                            .on_press(move || expanded.update(|v| *v = !*v))
+                            .child(text("Toggle Scoped Shared")),
+                    )
+                    .child(
+                        button()
+                            .on_press(move || cross_scope.update(|v| *v = !*v))
+                            .child(text("Toggle Isolated Scope")),
+                    ),
+            )
+            // Sibling Surface (Clip), Card (Scale), and Icon (Scale) sharing `scope-alpha` so each
+            // transitions independently and emits its own `MountItem::FrameContent`.
+            .child(dynamic(move || {
+                if !expanded.get() {
+                    view()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(
+                            view().w(px(120.0)).h(px(48.0)).child(
+                                surface()
+                                    .shared_element("scoped-surface")
+                                    .shared_scope("scope-alpha")
+                                    .shared_resize(SharedResize::Clip)
+                                    .child(text("Surface A")),
+                            ),
+                        )
+                        .child(
+                            view().w(px(120.0)).h(px(48.0)).child(
+                                card()
+                                    .shared_bounds("scoped-card")
+                                    .shared_scope("scope-alpha")
+                                    .shared_resize(SharedResize::Scale)
+                                    .padded(true)
+                                    .child(text("Card A")),
+                            ),
+                        )
+                        .child(
+                            view().w(px(32.0)).h(px(32.0)).child(
+                                icon()
+                                    .name(IconName::HomeScreen)
+                                    .pixel_size(Some(24.0))
+                                    .shared_element("scoped-icon")
+                                    .shared_scope("scope-alpha")
+                                    .shared_resize(SharedResize::Clip),
+                            ),
+                        )
+                        .into_element()
+                } else {
+                    view()
+                        .mt(px(64.0))
+                        .flex_col()
+                        .gap(px(16.0))
+                        .child(
+                            view().w(px(280.0)).h(px(84.0)).child(
+                                surface()
+                                    .shared_element("scoped-surface")
+                                    .shared_scope("scope-alpha")
+                                    .shared_resize(SharedResize::Clip)
+                                    .child(text("Surface B")),
+                            ),
+                        )
+                        .child(
+                            view().w(px(280.0)).h(px(84.0)).child(
+                                card()
+                                    .shared_bounds("scoped-card")
+                                    .shared_scope("scope-alpha")
+                                    .shared_resize(SharedResize::Scale)
+                                    .padded(true)
+                                    .child(text("Card B")),
+                            ),
+                        )
+                        .child(
+                            view().w(px(64.0)).h(px(64.0)).child(
+                                icon()
+                                    .name(IconName::HomeScreen)
+                                    .pixel_size(Some(48.0))
+                                    .shared_element("scoped-icon")
+                                    .shared_scope("scope-alpha")
+                                    .shared_resize(SharedResize::Scale),
+                            ),
+                        )
+                        .into_element()
+                }
+            }))
+            // Same key across different scopes (`scope-left` vs `scope-right`) must NOT pair.
+            .child(dynamic(move || {
+                if !cross_scope.get() {
+                    view()
+                        .w(px(100.0))
+                        .h(px(44.0))
+                        .child(
+                            card()
+                                .shared_bounds("isolated-card")
+                                .shared_scope("scope-left")
+                                .shared_resize(SharedResize::Clip)
+                                .child(text("Left Scope")),
+                        )
+                        .into_element()
+                } else {
+                    view()
+                        .mt(px(40.0))
+                        .w(px(260.0))
+                        .h(px(90.0))
+                        .child(
+                            card()
+                                .shared_bounds("isolated-card")
+                                .shared_scope("scope-right")
+                                .shared_resize(SharedResize::Clip)
+                                .child(text("Right Scope")),
+                        )
+                        .into_element()
+                }
+            })),
+    )
+}
+
+#[test]
+fn card_surface_icon_shared_scope_and_shared_resize_modes() {
+    let frame_contents: Arc<Mutex<Vec<SharedResize>>> = Arc::new(Mutex::new(Vec::new()));
+    let frame_cb = Arc::clone(&frame_contents);
+    let saw_spring = Arc::new(AtomicBool::new(false));
+    let spring_cb = Arc::clone(&saw_spring);
+
+    let mut app = crate::start_headless(manual_config::<SharedScopeResizeHarness>(
+        393.0,
+        720.0,
+        Os::Windows,
+    ));
+    app.observe(move |_step, batch| {
+        for item in &batch.items {
+            match item {
+                MountItem::FrameContent { resize, .. } => {
+                    frame_cb.lock().unwrap().push(*resize);
+                }
+                MountItem::Animation(AnimationOp::Start {
+                    driver: Driver::Spring { .. },
+                    ..
+                }) => {
+                    spring_cb.store(true, Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        }
+    });
+    app.first_render().unwrap();
+    frame_contents.lock().unwrap().clear();
+    saw_spring.store(false, Ordering::SeqCst);
+
+    // 1. Matched `scope-alpha` swap: Surface(Clip) + Card(Scale) + Icon(Scale).
+    app.press("text:Toggle Scoped Shared").unwrap();
+    app.wait(Duration::from_millis(60)).unwrap();
+    assert!(
+        saw_spring.load(Ordering::SeqCst),
+        "Matched sharedScope elements must trigger a native spring transition"
+    );
+    {
+        let recorded = frame_contents.lock().unwrap();
+        let clip_count = recorded
+            .iter()
+            .filter(|&&r| r == SharedResize::Clip)
+            .count();
+        let scale_count = recorded
+            .iter()
+            .filter(|&&r| r == SharedResize::Scale)
+            .count();
+        assert!(
+            clip_count >= 1 && scale_count >= 2,
+            "Expected Surface(Clip) + Card(Scale) + Icon(Scale) FrameContent items; observed={recorded:?}"
+        );
+    }
+
+    // Settle and toggle back: Surface(Clip) + Card(Scale) + Icon(Clip).
+    app.wait(Duration::from_millis(450)).unwrap();
+    frame_contents.lock().unwrap().clear();
+    saw_spring.store(false, Ordering::SeqCst);
+
+    app.press("text:Toggle Scoped Shared").unwrap();
+    app.wait(Duration::from_millis(60)).unwrap();
+    {
+        let recorded = frame_contents.lock().unwrap();
+        let clip_count = recorded
+            .iter()
+            .filter(|&&r| r == SharedResize::Clip)
+            .count();
+        let scale_count = recorded
+            .iter()
+            .filter(|&&r| r == SharedResize::Scale)
+            .count();
+        assert!(
+            clip_count >= 2 && scale_count >= 1,
+            "Reverse swap expected Surface(Clip) + Icon(Clip) + Card(Scale); observed={recorded:?}"
+        );
+    }
+    app.wait(Duration::from_millis(450)).unwrap();
+
+    // 2. Cross-scope isolation: identical key in `scope-left` vs `scope-right` must NOT pair.
+    frame_contents.lock().unwrap().clear();
+    saw_spring.store(false, Ordering::SeqCst);
+
+    app.press("text:Toggle Isolated Scope").unwrap();
+    app.wait(Duration::from_millis(60)).unwrap();
+    assert!(
+        frame_contents.lock().unwrap().is_empty(),
+        "Shared keys in distinct sharedScope namespaces must not pair or emit FrameContent; observed={:?}",
+        *frame_contents.lock().unwrap()
+    );
 }

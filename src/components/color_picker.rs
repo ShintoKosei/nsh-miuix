@@ -955,6 +955,7 @@ pub fn ColorPicker(props: ColorPickerProps, cx: Scope<ColorPickerEvent>) -> impl
                             .text_size(font_size)
                             .line_height(move || line_height(font_size()))
                             .disabled(disabled)
+                            .auto_correct(false)
                             .label("HEX color")
                             .value(move || hex_draft.get())
                             .on_focus(move || hex_focused.set(true))

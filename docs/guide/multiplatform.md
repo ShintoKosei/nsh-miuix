@@ -1,6 +1,6 @@
 # Multi-Platform Packaging
 
-Because `nsh-miuix` compiles into a single safe Rust `nshm` native module on **Native Shell (NSH) 0.10**, one codebase packages cleanly for all six official desktop, mobile, and web targets—plus community HarmonyOS builds.
+Because `nsh-miuix` compiles into a single safe Rust `nshm` native module on **Native Shell (NSH) 0.11**, one codebase packages cleanly for all six official desktop, mobile, and web targets—plus community HarmonyOS builds.
 
 ## Supported Targets & Release Artifacts (22 Assets)
 
@@ -15,6 +15,11 @@ Every tagged release (`v*`) is transparently built on GitHub Actions with `SHA25
 | **Linux (`x86_64`, `aarch64`)** | GTK 4 | `.deb`, `.rpm`, `.AppImage`, `.tar.gz` | `nsh-miuix-<tag>-linux-{amd64,arm64}.deb`, `nsh-miuix-<tag>-linux-{x86_64,aarch64}.{rpm,AppImage,tar.gz}` |
 | **Web (`wasm32`)** | WebAssembly Static Site | Flattened `.zip` / live `/demo/` | `nsh-miuix-<tag>-web-dist.zip` |
 | **Checksums & Signature** | SHA-256 + OpenPGP | Digest list + detached `.asc` | `SHA256SUMS.txt`, `SHA256SUMS.txt.asc` |
+
+### CI & Release Runner Topology
+
+- **macOS CI & Release on `ubuntu-24.04`**: Both macOS CI checks (`.github/workflows/ci.yml`, targeting `aarch64-apple-darwin` & `x86_64-apple-darwin`) and Release macOS `aarch64` / `x86_64` ad-hoc–signed UDIF `.dmg` builds (`.github/workflows/release.yml`) cross-compile on `ubuntu-24.04` via [`ios-linux/darwinkit`](https://github.com/ios-linux/darwinkit) (`@v1.2.6`), Apple CLT `MacOSX.sdk` (`14.0`), and `rcodesign`.
+- **iOS on `macos-latest`**: The `ios` release job remains the sole `macos-latest` runner because `nsh package --target ios` requires `iPhoneOS.sdk` and `xcrun actool` (`Assets.car`), which are absent from Apple's public CLT SDK.
 
 ## Verifying Release Integrity
 
@@ -77,4 +82,4 @@ nsh package --target web -o out-web
 
 ## HarmonyOS (OpenHarmony) Compatibility
 
-`nsh-miuix` uses pure safe Rust (`#![forbid(unsafe_code)]`) and standard `nsh-core` / `nsh-base` primitives with zero platform-specific FFI calls in component code. Community HarmonyOS targets powered by [`nsh-platform-harmonyos`](https://github.com/ShintoKosei/nsh-miuix) (NSH HarmonyOS platform adapters) can consume `nsh-miuix` directly once the platform backend implements the NSH 0.10 host traits.
+`nsh-miuix` uses pure safe Rust (`#![forbid(unsafe_code)]`) and standard `nsh-core` / `nsh-base` primitives with zero platform-specific FFI calls in component code. Community HarmonyOS targets powered by [`nsh-platform-harmonyos`](https://github.com/ShintoKosei/nsh-miuix) (NSH HarmonyOS platform adapters) can consume `nsh-miuix` directly once the platform backend implements the NSH 0.11 host traits.

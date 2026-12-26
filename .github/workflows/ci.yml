@@ -157,9 +157,11 @@ jobs:
           - os: windows-latest
             label: Windows x86_64
             cache_key: ci-cross-host-windows-x86_64
-          - os: macos-latest
-            label: macOS aarch64
-            cache_key: ci-cross-host-macos-aarch64
+            cross_macos: false
+          - os: ubuntu-24.04
+            label: macOS aarch64 & x86_64
+            cache_key: ci-cross-host-macos-linux
+            cross_macos: true
     steps:
       - uses: actions/checkout@v7
         with:
@@ -174,7 +176,52 @@ jobs:
           $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
           Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE,$cargoHome -ErrorAction SilentlyContinue
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install clang, libclang & lld (for host proc-macros and bindgen)
+        if: matrix.cross_macos
+        shell: bash
+        run: |
+          for pair in "clang:clang-*" "ld.lld:ld.lld-*"; do
+            name="${pair%%:*}"; pat="${pair##*:}"
+            if ! command -v "$name" >/dev/null 2>&1; then
+              bin="$(compgen -G "/usr/bin/$pat" | grep -E "^/usr/bin/${name//./\\.}-[0-9]+$" | sort -V | tail -n 1 || true)"
+              [ -n "$bin" ] && sudo ln -sf "$bin" "/usr/local/bin/$name"
+            fi
+          done
+          LIBCLANG_SO="$(compgen -G "/usr/lib/x86_64-linux-gnu/libclang.so*" || compgen -G "/usr/lib/x86_64-linux-gnu/libclang-[0-9]*.so*" || compgen -G "/usr/lib/llvm-*/lib/libclang.so*" || compgen -G "/usr/lib/llvm-*/lib/libclang-[0-9]*.so*" || true)"
+          if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1 || [ -z "$LIBCLANG_SO" ]; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev lld
+          else
+            echo "Using pre-installed clang/lld/libclang: $(clang --version | head -n 1) ($(echo "$LIBCLANG_SO" | head -n 1))"
+          fi
+
+      - name: Setup darwinkit Toolchain
+        if: matrix.cross_macos
+        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.2.6
+        with:
+          install_xtool: "false"
+          install_rcodesign: "false"
+          install_packaging_tools: "false"
+          install_llvm: "true"
+
+      - name: Setup Apple MacOSX.sdk
+        if: matrix.cross_macos
+        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.2.6
+        with:
+          platform: macos
+          sdk_mode: apple-clt
+          accept_apple_clt_license: "true"
+          macos_deployment_target: "14.0"
+
+      - name: Install Rust stable
+        if: "!matrix.cross_macos"
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Rust stable (macOS aarch64 & x86_64 targets)
+        if: matrix.cross_macos
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
@@ -183,7 +230,24 @@ jobs:
           cache-on-failure: true
 
       - name: Check all targets
+        if: "!matrix.cross_macos"
         run: cargo check --all-targets
+
+      - name: Check all targets (macOS aarch64 & x86_64)
+        if: matrix.cross_macos
+        shell: bash
+        run: |
+          cargo check --all-targets --target aarch64-apple-darwin
+          cargo check --all-targets --target x86_64-apple-darwin
+
+      - name: Clean up temporary Apple SDK & darwinkit tools
+        if: always() && matrix.cross_macos
+        shell: bash
+        run: |
+          rm -rf -- \
+            "$RUNNER_TEMP/ios-on-linux-sdks" \
+            "$RUNNER_TEMP/ios-on-linux-cross-bin" \
+            "$RUNNER_TEMP/darwinkit-tools"
 
   gallery-ui-tests:
     name: Gallery TSX Check & Headless UI Tests

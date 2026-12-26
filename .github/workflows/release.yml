@@ -305,7 +305,7 @@ jobs:
   macos:
     name: macOS (${{ matrix.pkg_arch }} .dmg)
     needs: [meta]
-    runs-on: macos-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -329,12 +329,49 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Install clang, lld, libclang & Pillow
+        shell: bash
+        run: |
+          for pair in "clang:clang-*" "ld.lld:ld.lld-*"; do
+            name="${pair%%:*}"; pat="${pair##*:}"
+            if ! command -v "$name" >/dev/null 2>&1; then
+              bin="$(compgen -G "/usr/bin/$pat" | grep -E "^/usr/bin/${name//./\\.}-[0-9]+$" | sort -V | tail -n 1 || true)"
+              [ -n "$bin" ] && sudo ln -sf "$bin" "/usr/local/bin/$name"
+            fi
+          done
+          LIBCLANG_SO="$(compgen -G "/usr/lib/x86_64-linux-gnu/libclang.so*" || compgen -G "/usr/lib/x86_64-linux-gnu/libclang-[0-9]*.so*" || compgen -G "/usr/lib/llvm-*/lib/libclang.so*" || compgen -G "/usr/lib/llvm-*/lib/libclang-[0-9]*.so*" || true)"
+          HAVE_PIL="$(python3 -c 'import PIL' >/dev/null 2>&1 && echo yes || echo no)"
+          if ! command -v clang >/dev/null 2>&1 || ! command -v ld.lld >/dev/null 2>&1 || [ -z "$LIBCLANG_SO" ] || [ "$HAVE_PIL" != "yes" ]; then
+            sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft*.sources
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends clang libclang-dev lld python3-pil
+          else
+            echo "Using pre-installed clang/lld/libclang/PIL: $(clang --version | head -n 1) ($(echo "$LIBCLANG_SO" | head -n 1))"
+          fi
+
+      - name: Setup darwinkit Toolchain
+        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.2.6
+        with:
+          install_xtool: "false"
+          install_rcodesign: "true"
+          install_packaging_tools: "true"
+          install_llvm: "true"
+
+      - name: Setup Apple MacOSX.sdk
+        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.2.6
+        with:
+          platform: macos
+          sdk_mode: apple-clt
+          accept_apple_clt_license: "true"
+          macos_deployment_target: "14.0"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_target }}
+
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: macos-${{ matrix.pkg_arch }}
+          shared-key: macos-linux-${{ matrix.pkg_arch }}
           cache-on-failure: true
           cache-all-crates: true
           cache-targets: false
@@ -344,29 +381,63 @@ jobs:
       - name: Setup NSH CLI
         uses: native-shell/setup-nsh@v1
 
-      - name: Package macOS DMG
+      - name: Build & Prepare macOS App Bundle
+        id: build_app
         shell: bash
         run: |
-          mkdir -p dist
-          cd gallery
-          nsh package --target macos --arch "$NSH_ARCH" --app-version "$RELEASE_VERSION" --sign - -o out-macos
-          APP_BUNDLE="$(find out-macos -maxdepth 3 -name "*.app" | head -n 1)"
+          set -euo pipefail
+          SHIM_DIR="$RUNNER_TEMP/macos-shims"
+          python3 scripts/macos_linux_tools.py install-shims --bin-dir "$SHIM_DIR"
+          export PATH="$SHIM_DIR:$PATH"
+
+          rm -rf gallery/out-macos
+          (cd gallery && nsh package --target macos --arch "$NSH_ARCH" --app-version "$RELEASE_VERSION" -o out-macos)
+
+          APP_BUNDLE="gallery/out-macos/NSH Miuix Gallery.app"
+          if [ ! -d "$APP_BUNDLE" ]; then
+            APP_BUNDLE="$(find gallery/out-macos -maxdepth 3 -type d -name "*.app" | head -n 1)"
+          fi
           test -d "$APP_BUNDLE"
-          rm -rf "$RUNNER_TEMP/dmg"
-          mkdir -p "$RUNNER_TEMP/dmg"
-          cp -R "$APP_BUNDLE" "$RUNNER_TEMP/dmg/"
-          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
-          DMG_OUT="../dist/nsh-miuix-${RELEASE_TAG}-macos-${PKG_ARCH}.dmg"
-          for attempt in 1 2 3; do
-            if hdiutil create -volname "NSH Miuix Gallery" -srcfolder "$RUNNER_TEMP/dmg" -ov -format UDZO "$DMG_OUT"; then
-              break
-            fi
-            [ "$attempt" -eq 3 ] && exit 1
-            echo "hdiutil create hit transient Resource busy (attempt $attempt/3); retrying..."
-            sleep 5
-          done
-          test -s "$DMG_OUT"
-          ls -lh ../dist
+
+          python3 scripts/macos_linux_tools.py prepare-bundle --app "$APP_BUNDLE"
+
+          echo "app_bundle=${APP_BUNDLE}" >> "$GITHUB_OUTPUT"
+          ENT_FILE="gallery/out-macos/NSHMiuixGallery.entitlements"
+          if [ -f "$ENT_FILE" ]; then
+            echo "entitlements=${ENT_FILE}" >> "$GITHUB_OUTPUT"
+          else
+            echo "entitlements=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sign macOS App & Build UDIF DMG
+        id: package-macos
+        uses: ios-linux/darwinkit/actions/package-macos@v1.2.6
+        with:
+          app_name: NSH Miuix Gallery
+          volume_name: NSH Miuix Gallery
+          bundle_id: dev.nshmiuix.gallery
+          version: ${{ needs.meta.outputs.version }}
+          min_macos: "14.0"
+          app_bundle: ${{ steps.build_app.outputs.app_bundle }}
+          entitlements: ${{ steps.build_app.outputs.entitlements }}
+          out_dir: build-macos
+          sign_mode: adhoc
+          make_dmg: "true"
+          make_pkg: "false"
+
+      - name: Stage & Verify macOS DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          DMG_OUT="dist/nsh-miuix-${RELEASE_TAG}-macos-${PKG_ARCH}.dmg"
+          mv "build-macos/NSH Miuix Gallery.dmg" "$DMG_OUT"
+          python3 scripts/macos_linux_tools.py verify-release \
+            --app "build-macos/NSH Miuix Gallery.app" \
+            --dmg "$DMG_OUT" \
+            --arch "$NSH_ARCH" \
+            --min-os 14.0
+          ls -lh dist
 
       - uses: actions/upload-artifact@v7
         with:
@@ -374,9 +445,21 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      - name: Clean up temporary Apple SDK, tools & staging
+        if: always()
+        shell: bash
+        run: |
+          rm -rf -- \
+            "$RUNNER_TEMP/ios-on-linux-sdks" \
+            "$RUNNER_TEMP/ios-on-linux-cross-bin" \
+            "$RUNNER_TEMP/darwinkit-tools" \
+            "$RUNNER_TEMP/macos-shims" \
+            build-macos
+
   ios:
     name: iOS (arm64 unsigned .ipa)
     needs: [meta]
+    # Kept on macos-latest: iPhoneOS.sdk and `xcrun actool --platform iphoneos` (Assets.car) are absent from Apple's public CLT CDN (`apple-clt`).
     runs-on: macos-latest
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target-nsh
@@ -514,7 +597,7 @@ jobs:
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          # Reuse preinstalled NDK r27 & SDK 35 on GitHub ubuntu-24.04 runners when available
+          # Reuse preinstalled NDK r27 & SDK 36 (NSH 0.11 default targetSdk) on GitHub ubuntu-24.04 runners when available
           NDK_DIR=""
           if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ] && [[ "$(basename "$ANDROID_NDK_LATEST_HOME")" == 27.* ]]; then
             NDK_DIR="$ANDROID_NDK_LATEST_HOME"
@@ -525,11 +608,11 @@ jobs:
           if [ -z "$NDK_DIR" ]; then
             MISSING_PKGS+=("ndk;27.2.12479018")
           fi
-          if [ ! -d "$ANDROID_HOME/platforms/android-35" ]; then
-            MISSING_PKGS+=("platforms;android-35")
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ] && ! compgen -G "$ANDROID_HOME/platforms/android-36.*/android.jar" > /dev/null; then
+            MISSING_PKGS+=("platforms;android-36")
           fi
-          if ! compgen -G "$ANDROID_HOME/build-tools/35.*" > /dev/null; then
-            MISSING_PKGS+=("build-tools;35.0.1")
+          if ! compgen -G "$ANDROID_HOME/build-tools/36.*" > /dev/null; then
+            MISSING_PKGS+=("build-tools;36.0.0")
           fi
           if [ "${#MISSING_PKGS[@]}" -gt 0 ]; then
             echo "Installing missing Android SDK packages: ${MISSING_PKGS[*]}"
@@ -541,7 +624,7 @@ jobs:
               NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
             fi
           else
-            echo "Reusing preinstalled Android NDK ($NDK_DIR) & SDK 35"
+            echo "Reusing preinstalled Android NDK ($NDK_DIR) & SDK 36"
           fi
           export ANDROID_NDK_HOME="$NDK_DIR"
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"

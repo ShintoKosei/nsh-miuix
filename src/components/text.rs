@@ -3,7 +3,7 @@
 //! `headline1`, `headline2`, `subtitle`, `title1`..`title4`), aligned with
 //! `compose-miuix-ui/miuix` `Text.kt`.
 
-use nsh_core::prelude::*;
+use nsh_core::{Color, prelude::*};
 
 use crate::{
     foundation::typography::{bold, line_height, medium, miuix_font_family, semibold},
@@ -119,6 +119,19 @@ pub struct MiuixTextProps {
     pub tone: Prop<MiuixTextTone>,
     /// Optional font weight override.
     pub weight: Prop<Option<MiuixTextWeight>>,
+    /// Clips background colors/gradients to text glyphs with transparent fill (`backgroundClip: "text"`, `nsh 0.11+`).
+    #[prop(default)]
+    pub bg_clip_text: Prop<bool>,
+    /// Optional linear gradient start color (automatically enables `bgClipText`).
+    pub gradient_from: Prop<Option<Color>>,
+    /// Optional linear gradient midpoint color.
+    pub gradient_via: Prop<Option<Color>>,
+    /// Optional linear gradient end color (automatically enables `bgClipText`).
+    pub gradient_to: Prop<Option<Color>>,
+    /// Linear gradient angle in degrees (`0` = up, `90` = left-to-right default).
+    pub gradient_angle: Prop<Option<f32>>,
+    /// Optional CSS `font-variation-settings` axes (e.g. `"'wght' 520, 'wdth' 95"`, or `"normal"`; `nsh 0.11+`).
+    pub font_variation_settings: Prop<Option<SharedString>>,
     /// Text content or inline children.
     pub children: Prop<Children>,
 }
@@ -130,6 +143,12 @@ pub fn MiuixText(props: MiuixTextProps, _cx: Scope<NoEvent>) -> impl IntoElement
     let preset = props.text_type;
     let tone = props.tone;
     let weight = props.weight;
+    let bg_clip_text = props.bg_clip_text;
+    let gradient_from = props.gradient_from;
+    let gradient_via = props.gradient_via;
+    let gradient_to = props.gradient_to;
+    let gradient_angle = props.gradient_angle;
+    let fvs = props.font_variation_settings;
 
     // Exact `TextStyles.kt:146-231`: ONLY `Subtitle` defaults to Bold; all other 13 default to Normal.
     let resolved_weight = move || match weight.get() {
@@ -150,11 +169,20 @@ pub fn MiuixText(props: MiuixTextProps, _cx: Scope<NoEvent>) -> impl IntoElement
         }
     };
 
+    let has_stops = move || gradient_from.get().is_some() || gradient_to.get().is_some();
+    let clip_text = move || bg_clip_text.get() || has_stops();
+
     text("")
         .font_family(miuix_font_family())
         .text_size(font_size)
         .line_height(lh)
-        .text_color(move || tone_color(t, tone.get()))
+        .text_color(move || {
+            if clip_text() {
+                AdaptiveColor::TRANSPARENT
+            } else {
+                tone_color(t, tone.get())
+            }
+        })
         .font_weight(FontWeight::NORMAL)
         .style_when(
             move || resolved_weight() == MiuixTextWeight::Medium,
@@ -168,5 +196,34 @@ pub fn MiuixText(props: MiuixTextProps, _cx: Scope<NoEvent>) -> impl IntoElement
             move || resolved_weight() == MiuixTextWeight::Bold,
             move |s| s.font_weight(bold(t)),
         )
+        .style_when(clip_text, |s| s.bg_clip_text())
+        .style_with(move |mut s| {
+            let from = gradient_from.get();
+            let to = gradient_to.get();
+            if from.is_some() || to.is_some() {
+                s = s
+                    .bg_linear(deg(gradient_angle.get().unwrap_or(90.0)))
+                    .gradient_from(
+                        from.map(AdaptiveColor::from)
+                            .unwrap_or(AdaptiveColor::TRANSPARENT),
+                    )
+                    .gradient_to(
+                        to.map(AdaptiveColor::from)
+                            .unwrap_or(AdaptiveColor::TRANSPARENT),
+                    );
+                if let Some(via) = gradient_via.get() {
+                    s = s.gradient_via(AdaptiveColor::from(via));
+                }
+            }
+            if let Some(axes) = fvs.get() {
+                let normalized = if axes.trim().is_empty() {
+                    SharedString::new_static("normal")
+                } else {
+                    axes
+                };
+                s = s.font_variation_settings(normalized);
+            }
+            s
+        })
         .child(props.children)
 }

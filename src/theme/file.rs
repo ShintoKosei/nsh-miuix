@@ -72,9 +72,10 @@ fn color_css(expr: &ColorExpr, dark: bool, cx: &Cx<'_>) -> String {
 
 fn uses_unsupported_nsh_calc(expr: &NumExpr) -> bool {
     match expr {
-        // `nsh-base 0.10.0` natively supports `min()`/`max()`/`clamp()` and parses `font-weight-*`
-        // as numeric tokens, while still reserving other `font-*` keys (such as `font-size`) as
-        // font-family tokens so `calc(var(--font-size) ...)` must still be evaluated statically.
+        // `nsh-base 0.10.0+` (verified on `0.11.1`) natively supports `min()`/`max()`/`clamp()` and
+        // parses `font-weight-*` as numeric tokens, while still reserving other `font-*` keys (such
+        // as `font-size`) as font-family tokens so `calc(var(--font-size) ...)` must still be
+        // evaluated statically.
         NumExpr::Token { name, .. } => {
             name.starts_with("font-") && !name.starts_with("font-weight-")
         }

@@ -2,6 +2,32 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.3.0] - 2026-12-26
+
+[English](#en-v030) · [简体中文](#zh-v030)
+
+---
+
+<a id="en-v030"></a>
+
+### 🌍 English
+
+- Upgraded engine baseline to Native Shell `v0.11.1` (`nsh-core` / `nsh-base` / `nsh-engine` / `nsh-testing` / `nsh-macros`), aligned Android release packaging with API 36 (`targetSdk 36`), disabled `autoCorrect` on technical/masked inputs, and synced the `"0.3"` line across docs, Gallery, and Agent Skill.
+- Added native NSH 0.11 glyph-clipped gradients (`bgClipText`, `gradientFrom`/`gradientVia`/`gradientTo`, `gradientAngle`) and `fontVariationSettings` to `MiuixText`, upgrading Gallery's `ForegroundBlur` demo to single-node gradient text.
+- Added `sharedScope` and `sharedResize` shared-transition props to `Card`, `Surface`, and `Icon`, and re-exported `SharedResize` from the crate root.
+- Migrated macOS CI checks and Release `aarch64` / `x86_64` ad-hoc–signed UDIF `.dmg` builds to `ubuntu-24.04` Linux cross-compilation via `ios-linux/darwinkit` (`@v1.2.6`), Apple CLT `MacOSX.sdk` (`14.0`), and `rcodesign`, keeping `ios` as the sole `macos-latest` job.
+
+---
+
+<a id="zh-v030"></a>
+
+### 🇨🇳 简体中文
+
+- 升级引擎基线至 Native Shell `v0.11.1`（`nsh-core` / `nsh-base` / `nsh-engine` / `nsh-testing` / `nsh-macros`），同步 Android 发布流水线至 API 36（`targetSdk 36`）、为技术类与掩码输入框关闭默认 `autoCorrect`，并统一文档、Gallery 与 Agent Skill 至 `"0.3"` 版本线。
+- 为 `MiuixText` 新增 NSH 0.11 原生字形裁剪渐变（`bgClipText`、`gradientFrom`/`gradientVia`/`gradientTo`、`gradientAngle`）与 `fontVariationSettings` 属性，并将 Gallery 的 `ForegroundBlur` 演示升级为单节点渐变文本。
+- 为 `Card`、`Surface` 与 `Icon` 新增 `sharedScope` 与 `sharedResize` 共享元素转场属性，并在 crate 根模块重导出 `SharedResize`。
+- 将 macOS CI 检查及 Release 的 `aarch64` / `x86_64` ad-hoc 签名 UDIF `.dmg` 构建迁移至 `ubuntu-24.04` Linux 交叉编译（基于 `ios-linux/darwinkit` `@v1.2.6`、Apple CLT `MacOSX.sdk` `14.0` 与 `rcodesign`），仅保留 `ios` 为唯一 `macos-latest` 构建作业。
+
 ## [v0.2.1] - 2026-12-24
 
 [English](#en-v021) · [简体中文](#zh-v021)

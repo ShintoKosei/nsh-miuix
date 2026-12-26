@@ -1,11 +1,11 @@
 ---
 name: nsh-miuix
-description: Build Xiaomi HyperOS 4 / Miuix cross-platform apps on Native Shell (NSH) 0.10 using nsh-miuix (TSX or pure Rust). Covers ThemeScope & Monet HCT palettes, 50+ exported components, three-tier design tokens, 580 variable icons, and nsh.json setup.
+description: Build Xiaomi HyperOS 4 / Miuix cross-platform apps on Native Shell (NSH) 0.11 using nsh-miuix (TSX or pure Rust). Covers ThemeScope & Monet HCT palettes, 50+ exported components, three-tier design tokens, 580 variable icons, and nsh.json setup.
 ---
 
-# nsh-miuix Skill (Native Shell 0.10)
+# nsh-miuix Skill (Native Shell 0.11)
 
-Use this skill when building or maintaining TSX or pure Rust Native Shell (`nsh 0.10+`) applications with **`nsh-miuix`**, a single safe Rust `nshm` native module (`#[native_module("nsh-miuix")]`) natively implementing the Xiaomi HyperOS 4 design language aligned with the `compose-miuix-ui/miuix` specification.
+Use this skill when building or maintaining TSX or pure Rust Native Shell (`nsh 0.11+`) applications with **`nsh-miuix`**, a single safe Rust `nshm` native module (`#[native_module("nsh-miuix")]`) natively implementing the Xiaomi HyperOS 4 design language aligned with the `compose-miuix-ui/miuix` specification.
 
 ## 1. Install & `nsh.json` Setup
 
@@ -26,7 +26,7 @@ Mount `themes/default.json` in `nsh.json` so Tailwind utilities (`bg-background`
   "version": "0.1.0",
   "theme": "./node_modules/nsh-miuix/themes/default.json",
   "dependencies": {
-    "nsh-miuix": "0.2"
+    "nsh-miuix": "0.3"
   }
 }
 ```
@@ -64,7 +64,7 @@ Import from `"nsh-miuix"` in TSX or `use nsh_miuix::*;` in Rust:
 | **Inputs & Selection** | `Switch` (`checked`, `onChange`), `Checkbox` (`checked`, `indeterminate`, `onChange`), `RadioGroup` / `Radio` (`value`, `onChange`), `Slider` / `VerticalSlider` (`value`, `min`, `max`, `steps`, `keyPoints`, `showKeyPoints`, `onChange`, `onChangeEnd`), `RangeSlider` (`start`, `end`, `onChange`), `NumberPicker` (`value`, `min`, `max`, `wrapAround`, `padZero`, `suffix`, `onChange`), `TextField` (`value`, `label`, `clearable`, `maxLength`, `error`, `masked`, `onChange`, `onSubmit`), `SearchBar` (`value`, `expanded`, `onChange`, `onExpandedChange`, `onSearch`), `ColorPicker` (`colorSpace`: `"hsv"\|"okhsv"\|"oklab"\|"oklch"`, `showAlpha`, `showHex`), `ColorPalette` (`rows`, `hueColumns`, `showAlpha`, `showHex`) |
 | **Preferences & Menus** | `BasicComponent`, `ArrowPreference` (`title`, `summary`, `endText`, `bottom`, `onPress`), `SwitchPreference`, `CheckboxPreference`, `RadioButtonPreference` (`selected`, `onSelect`), `SliderPreference` (`valueText`, `value`, `min`, `max`, `onChange`), `DropdownPreference` (`items`, `groups`, `windowMode`, `onChange`, `onChangeGroup`), `SpinnerPreference` (`mode`: `"popup"\|"dialog"`, `items`, `groups`, `centerInContent`, `onChange`), `DropdownMenu` / `DropdownMenuItem` / `DropdownMenuSeparator` / `DropdownMenuSub` / `DropdownMenuSubTrigger` (`trigger`, `anchorIcon`, `placement`, `align`, `checked`, `destructive`, `onSelect`) |
 | **Overlays & Feedback** | `Dialog` (`open`, `title`, `summary`, `cancelText`, `confirmText`, `destructive`, `centerInContent`, `onOpenChange`, `onConfirm`, `onCancel`; IME auto-lift), `BottomSheet` (`open`, `title`, `showHandle`, `showConfirm`, `centerInContent`, `onOpenChange`, `onConfirm`; native downward drag-to-close, nested scroll handoff & IME lift), `Snackbar` (`open`, `message`, `variant`, `position`, `actionLabel`, `dismissible`, `durationMs`), `Toaster` (`items`, `maxVisible`, `position`, `onAction`, `onDismiss`), `Tooltip` (`trigger` for mobile long-press auto-dismiss, `placement`, `align`, `open`), `RichTooltip` (`trigger`, `title`, `text`, `actionLabel`, `onAction`), `ProgressIndicator` (`variant`: `"linear"\|"circular"\|"infinite"`, `value`, `indeterminate`, `looping`), `MorphOverlay` / `MorphTrigger` (`originX/Y/Width/Height`) |
-| **Display & Icons** | `Surface` (`sharedElement`, `sharedBounds`), `Card` (`variant`, `shape`, `padded`, `pressFeedback`: `"none"\|"sink"\|"tilt"`, `sharedElement`, `sharedBounds`, `onPress`, `onLongPress`), `Collapsible` (`open`), `ScrollArea` (`orientation`, `mode`, `topInset`, `bottomInset`, `overscroll`, `pullToRefresh`, `fadingEdgeLength`, `fadingEdgeStart`, `fadingEdgeEnd`, `onScroll`, `onRefresh`), `ScrollSync`, `MiuixText` (`textType` 14 presets, `tone`, `weight`), `SmallTitle` (`text`), `Badge` (`variant`, `dot`, `text`), `HorizontalDivider` / `VerticalDivider`, `Icon` (`name`, `size`, `pixelSize`, `weight`, `wght` `150..700`, `spin`, `sharedElement`), `Icons.names()` / `Icons.category(name)`, `AnimatedCheckmark` |
+| **Display & Icons** | `Surface` (`sharedElement`, `sharedBounds`, `sharedScope`, `sharedResize`), `Card` (`variant`, `shape`, `padded`, `pressFeedback`: `"none"\|"sink"\|"tilt"`, `sharedElement`, `sharedBounds`, `sharedScope`, `sharedResize`, `onPress`, `onLongPress`), `Collapsible` (`open`), `ScrollArea` (`orientation`, `mode`, `topInset`, `bottomInset`, `overscroll`, `pullToRefresh`, `fadingEdgeLength`, `fadingEdgeStart`, `fadingEdgeEnd`, `onScroll`, `onRefresh`), `ScrollSync`, `MiuixText` (`textType` 14 presets, `tone`, `weight`, `bgClipText`, `gradientFrom`, `gradientVia`, `gradientTo`, `gradientAngle`, `fontVariationSettings`), `SmallTitle` (`text`), `Badge` (`variant`, `dot`, `text`), `HorizontalDivider` / `VerticalDivider`, `Icon` (`name`, `size`, `pixelSize`, `weight`, `wght` `150..700`, `spin`, `sharedElement`, `sharedScope`, `sharedResize`), `Icons.names()` / `Icons.category(name)`, `AnimatedCheckmark` |
 | **OS4 Glass & Blur** | `GlassNavigationRail` (`expanded`, `visible`, `active`, `items`, `secondaryItems`, `showBadges`, `onSelect`, `onExpandedChange`), `GlassSearchOverlay` (`open`, `value`, `showResults`, `onChange`, `onOpenChange`), `BlurSurface` (`mode`: `"texture"\|"foreground"\|"progressive"`, `direction`, `blurRadius`, `brightness`, `contrast`, `saturation`, `noiseCoefficient`, `blendLayers`, `backdropImage`, `edgeStroke`, `edgeStrokeSize`), `BgEffectSurface` (`variant`: `"os2"\|"os3"`, `dynamic`) |
 
 ## 4. Three-Tier Design Tokens
@@ -74,7 +74,7 @@ Import from `"nsh-miuix"` in TSX or `use nsh_miuix::*;` in Rust:
 3. **Tier 3 Component tokens**: automatically derived from Tier 1/2 so `ThemeScope tokens={{ primary: "#ff6700" }}` cascades to buttons, sliders, rings, and switches.
 4. All translucent tokens use CSS `rgba(r, g, b, a)`. Regenerate `themes/default.json` after Rust token edits via `NSH_MIUIX_WRITE=1 cargo test --test integration tokens`.
 
-## 5. Key NSH 0.10 Rules
+## 5. Key NSH 0.11 Rules
 
 - **TSX Signals**: Call `sig()` (never `sig.get()`); bind reactive JSX expressions directly (`checked={flag()}`); `<TextField>` emits `onChange={(e) => val.set(e.value)}`.
 - **Page Layout Pattern**: Wrap `<TopAppBar>` + `<ScrollArea>` inside `<ScrollSync>` for zero-bridge scroll coupling; group `*Preference` rows inside `<Card>` (`16px` clipped corners) beneath `<SmallTitle text="..." />`.

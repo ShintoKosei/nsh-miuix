@@ -253,6 +253,7 @@ describe("nsh-miuix official OS4 gallery", () => {
     await app.press("text:Foreground Blur");
     await app.waitFor("text:Effect Variant");
     await app.waitFor("text:Dynamic Background");
+    await app.waitFor("text:Miuix Demo");
     await app.press("label:Back");
     await app.waitFor("id:subpage-container", { state: "gone" });
   }, 60_000);

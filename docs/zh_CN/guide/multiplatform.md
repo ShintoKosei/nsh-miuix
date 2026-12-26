@@ -1,6 +1,6 @@
 # 全平台构建与分发
 
-`nsh-miuix` 以单一安全 Rust `nshm` 原生模块运行于 **Native Shell (NSH) 0.10**，同一套业务代码即可透明打包输出全部六大桌面、移动与 Web 目标平台，并兼容社区鸿蒙适配层。
+`nsh-miuix` 以单一安全 Rust `nshm` 原生模块运行于 **Native Shell (NSH) 0.11**，同一套业务代码即可透明打包输出全部六大桌面、移动与 Web 目标平台，并兼容社区鸿蒙适配层。
 
 ## 支持目标与 Release 产物规范（共 22 项标准附件）
 
@@ -15,6 +15,11 @@
 | **Linux (`x86_64`, `aarch64`)** | GTK 4 | `.deb`、`.rpm`、`.AppImage`、`.tar.gz` | `nsh-miuix-<tag>-linux-{amd64,arm64}.deb`、`nsh-miuix-<tag>-linux-{x86_64,aarch64}.{rpm,AppImage,tar.gz}` |
 | **Web (`wasm32`)** | WebAssembly 静态站点 | 平铺 `.zip` / 在线 `/demo/` | `nsh-miuix-<tag>-web-dist.zip` |
 | **校验与签名** | SHA-256 + OpenPGP | 摘要清单 + GPG 分离签名 | `SHA256SUMS.txt`、`SHA256SUMS.txt.asc` |
+
+### CI 与 Release 构建机拓扑
+
+- **macOS CI 与 Release 迁移至 `ubuntu-24.04` 交叉编译**：macOS CI 检查（`.github/workflows/ci.yml`，覆盖 `aarch64-apple-darwin` 与 `x86_64-apple-darwin`）及 Release 的 macOS `aarch64` / `x86_64` ad-hoc 签名 UDIF `.dmg` 构建（`.github/workflows/release.yml`）均已迁移至 `ubuntu-24.04` Linux 构建机，通过 [`ios-linux/darwinkit`](https://github.com/ios-linux/darwinkit)（`@v1.2.6`）、Apple CLT `MacOSX.sdk`（`14.0`）与 `rcodesign` 完成交叉编译与签名打包。
+- **iOS 保留唯一 `macos-latest` 构建机**：`ios` 发布作业仍运行于 `macos-latest`，因为 `nsh package --target ios` 依赖 Apple 公开 CLT SDK 中不包含的 `iPhoneOS.sdk` 与 `xcrun actool`（`Assets.car`）。
 
 ## 校验 Release 完整性与 GPG 签名
 
@@ -77,4 +82,4 @@ nsh package --target web -o out-web
 
 ## HarmonyOS（鸿蒙）社区兼容说明
 
-`nsh-miuix` 全库严格遵守 `#![forbid(unsafe_code)]`，组件层完全构建于标准的 `nsh-core` / `nsh-base` 跨平台原语之上，零平台硬编码 FFI。社区维护的 `nsh-platform-harmonyos` 平台后端实现 NSH 0.10 宿主 trait 后，可直接无缝运行 `nsh-miuix` 及其全套组件。
+`nsh-miuix` 全库严格遵守 `#![forbid(unsafe_code)]`，组件层完全构建于标准的 `nsh-core` / `nsh-base` 跨平台原语之上，零平台硬编码 FFI。社区维护的 `nsh-platform-harmonyos` 平台后端实现 NSH 0.11 宿主 trait 后，可直接无缝运行 `nsh-miuix` 及其全套组件。
