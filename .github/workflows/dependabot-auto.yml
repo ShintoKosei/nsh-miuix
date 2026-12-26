@@ -68,13 +68,17 @@ jobs:
               return;
             }
 
-            await github.rest.pulls.createReview({
-              owner,
-              repo,
-              pull_number: pr.number,
-              event: "APPROVE",
-              body: `Auto-approved eligible Dependabot update (${isActionsOnly ? "github-actions" : "dependency"}: ${[...new Set(bumps)].join(", ")}).`,
-            });
+            try {
+              await github.rest.pulls.createReview({
+                owner,
+                repo,
+                pull_number: pr.number,
+                event: "APPROVE",
+                body: `Auto-approved eligible Dependabot update (${isActionsOnly ? "github-actions" : "dependency"}: ${[...new Set(bumps)].join(", ")}).`,
+              });
+            } catch (err) {
+              core.notice(`Auto-approve review skipped: ${err.message}`);
+            }
 
             try {
               await github.graphql(
