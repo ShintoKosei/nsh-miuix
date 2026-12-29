@@ -442,12 +442,12 @@ fn ToasterQueueApp() -> impl IntoElement {
 }
 
 #[test]
-fn toaster_stacks_multiple_toasts_and_icon_library_has_580_official_symbols() {
+fn toaster_stacks_multiple_toasts_and_icon_library_has_920_official_symbols() {
     let names = Icons::names();
     assert_eq!(
         names.len(),
-        580,
-        "expected 580 official miuix-icons-symbol glyphs, got {}",
+        920,
+        "expected 920 official miuix-icons-symbol glyphs, got {}",
         names.len()
     );
     assert!(names.iter().any(|n| n.as_ref() == "HomeScreen"));

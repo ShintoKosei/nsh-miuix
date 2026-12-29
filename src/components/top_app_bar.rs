@@ -87,6 +87,13 @@ pub struct TopAppBarProps {
     pub navigation: Prop<Option<Slot>>,
     /// Trailing actions slot (e.g. `IconButton`s with `Tooltip` / `DropdownMenu`).
     pub actions: Prop<Option<Slot>>,
+    /// Controls alternate button slots (`None` replaces each slot independently when provided;
+    /// `Some(false)` forces regular slots).
+    pub show_alternate_buttons: Prop<Option<bool>>,
+    /// Optional replacement leading navigation slot when `showAlternateButtons` is not `false`.
+    pub alternate_navigation: Prop<Option<Slot>>,
+    /// Optional replacement trailing actions slot when `showAlternateButtons` is not `false`.
+    pub alternate_actions: Prop<Option<Slot>>,
     /// Optional bottom sub-toolbar slot (e.g. `SearchBar` or `TabRow`).
     pub bottom: Prop<Option<Slot>>,
 }
@@ -374,6 +381,58 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 })),
         );
 
+    let show_alternate_buttons = props.show_alternate_buttons;
+    let has_alt_nav = computed(move || {
+        show_alternate_buttons.get() != Some(false) && props.alternate_navigation.get().is_some()
+    });
+    let has_alt_act = computed(move || {
+        show_alternate_buttons.get() != Some(false) && props.alternate_actions.get().is_some()
+    });
+    let nav_alt_alpha = animated_value(if has_alt_nav.get_untracked() {
+        1.0
+    } else {
+        0.0
+    });
+    let act_alt_alpha = animated_value(if has_alt_act.get_untracked() {
+        1.0
+    } else {
+        0.0
+    });
+    let first_alt_nav = stored(true);
+    effect(move || {
+        let alt = has_alt_nav.get();
+        if first_alt_nav.get() {
+            first_alt_nav.replace(false);
+            return;
+        }
+        let target = if alt { 1.0 } else { 0.0 };
+        untracked(|| {
+            if reduce_motion() {
+                nav_alt_alpha.set(target);
+            } else {
+                let _ = nav_alt_alpha.spring(target, MotionTokens::rail_expand());
+            }
+        });
+    });
+    let first_alt_act = stored(true);
+    effect(move || {
+        let alt = has_alt_act.get();
+        if first_alt_act.get() {
+            first_alt_act.replace(false);
+            return;
+        }
+        let target = if alt { 1.0 } else { 0.0 };
+        untracked(|| {
+            if reduce_motion() {
+                act_alt_alpha.set(target);
+            } else {
+                let _ = act_alt_alpha.spring(target, MotionTokens::rail_expand());
+            }
+        });
+    });
+    let nav_reg_alpha = nav_alt_alpha.interpolate(&[0.0, 1.0], &[1.0, 0.0]);
+    let act_reg_alpha = act_alt_alpha.interpolate(&[0.0, 1.0], &[1.0, 0.0]);
+
     let pinned_row = view()
         .w_full()
         .min_h(move || t.length(TOP_APP_BAR_HEIGHT))
@@ -389,6 +448,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
         })
         .child(
             view()
+                .relative()
                 .flex_row()
                 .items_center()
                 .gap(px(4.0))
@@ -400,11 +460,47 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                         nav_w.set(b.size.width.0);
                     }
                 })
-                .child(props.navigation.place(|s| s)),
+                .child(
+                    view()
+                        .test_id("top-app-bar-nav-regular")
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.0))
+                        .bind_opacity(&nav_reg_alpha)
+                        .pointer_events(move || {
+                            if has_alt_nav.get() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .child(view().child(props.navigation.place(|s| s))),
+                )
+                .child(when(has_alt_nav, move || {
+                    view()
+                        .test_id("top-app-bar-nav-alternate")
+                        .absolute()
+                        .left(px(0.0))
+                        .top(px(0.0))
+                        .bottom(px(0.0))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.0))
+                        .bind_opacity(&nav_alt_alpha)
+                        .pointer_events(move || {
+                            if has_alt_nav.get() {
+                                PointerEvents::Auto
+                            } else {
+                                PointerEvents::None
+                            }
+                        })
+                        .child(view().child(props.alternate_navigation.place(|s| s)))
+                })),
         )
         .child(small_title_el)
         .child(
             view()
+                .relative()
                 .flex_row()
                 .items_center()
                 .justify_end()
@@ -417,7 +513,44 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                         act_w.set(b.size.width.0);
                     }
                 })
-                .child(props.actions.place(|s| s)),
+                .child(
+                    view()
+                        .test_id("top-app-bar-actions-regular")
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .bind_opacity(&act_reg_alpha)
+                        .pointer_events(move || {
+                            if has_alt_act.get() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::Auto
+                            }
+                        })
+                        .child(view().child(props.actions.place(|s| s))),
+                )
+                .child(when(has_alt_act, move || {
+                    view()
+                        .test_id("top-app-bar-actions-alternate")
+                        .absolute()
+                        .right(px(0.0))
+                        .top(px(0.0))
+                        .bottom(px(0.0))
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .bind_opacity(&act_alt_alpha)
+                        .pointer_events(move || {
+                            if has_alt_act.get() {
+                                PointerEvents::Auto
+                            } else {
+                                PointerEvents::None
+                            }
+                        })
+                        .child(view().child(props.alternate_actions.place(|s| s)))
+                })),
         );
 
     let expanded_height = move || {
@@ -587,8 +720,9 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
             }
 
             // 2 golden variance-matched `mask_linear` bands on Android (cutting full-page
-            // Backdrop recordings in half); 5 bands on Web & Desktop.
-            const BAND_OVERHANG: f32 = 10.0;
+            // Backdrop recordings in half); 5 bands on Web & Desktop, aligned with v0.9.5-rc07
+            // `ProgressiveBlurOverhang = 18.dp` and `ProgressiveBlurRadius = 20.dp`.
+            const BAND_OVERHANG: f32 = 18.0;
             const ANDROID_MASK_LAYERS: [(f32, f32, f32); 2] =
                 [(7.0, 0.48, 1.00), (20.0, 0.12, 0.56)];
             const DESKTOP_WEB_MASK_LAYERS: [(f32, f32, f32); 5] = [
@@ -596,7 +730,7 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                 (6.0, 0.46, 0.88),
                 (10.0, 0.30, 0.74),
                 (15.0, 0.16, 0.58),
-                (21.0, 0.06, 0.42),
+                (20.0, 0.06, 0.42),
             ];
             let layers: &[(f32, f32, f32)] = if is_android {
                 &ANDROID_MASK_LAYERS
@@ -622,6 +756,14 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
             for &(radius, hold, fade_end) in layers {
                 let h_stop = map_stop(hold);
                 let f_stop = map_stop(fade_end).max(h_stop);
+                let q1 = h_stop + (f_stop - h_stop) * 0.25;
+                let q2 = h_stop + (f_stop - h_stop) * 0.50;
+                let q3 = h_stop + (f_stop - h_stop) * 0.75;
+                // Smoothstep fade distribution matching `GlassTopAppBar.kt` quintic ramp.
+                let ss = |t: f32| -> f32 {
+                    let a = 1.0 - t * t * (3.0 - 2.0 * t);
+                    a.clamp(0.0, 1.0)
+                };
                 blur_stack = blur_stack.child(
                     view()
                         .absolute()
@@ -638,6 +780,18 @@ pub fn TopAppBar(props: TopAppBarProps, _cx: Scope<NoEvent>) -> impl IntoElement
                             [
                                 (black, percentage(0.0)),
                                 (black, percentage(h_stop)),
+                                (
+                                    Hsla::from(rgba(0x000000ff)).opacity(ss(0.25)),
+                                    percentage(q1),
+                                ),
+                                (
+                                    Hsla::from(rgba(0x000000ff)).opacity(ss(0.50)),
+                                    percentage(q2),
+                                ),
+                                (
+                                    Hsla::from(rgba(0x000000ff)).opacity(ss(0.75)),
+                                    percentage(q3),
+                                ),
                                 (transparent, percentage(f_stop)),
                             ],
                         ),

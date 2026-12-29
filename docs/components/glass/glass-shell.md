@@ -2,7 +2,7 @@
 
 Authentic HyperOS 4 translucent glass architecture: a single-container cross-space morphing `GlassNavigationRail` (expanded left floating sidebar ⇄ collapsed centered top capsule), floating `GlassSearchOverlay`, and OS4 `glass` mode across top bars, bottom bars, toolbars, FABs, and anchored popups.
 
-Includes: `GlassNavigationRail`, `GlassSearchOverlay`, and OS4 `glass` mode controls.
+Includes: `GlassNavigationRail`, `GlassActionBar`, `GlassSearchOverlay`, and OS4 `glass` mode controls.
 
 ## Usage Example
 
@@ -36,7 +36,7 @@ export function GlassShellDemo() {
           active={active()}
           items={[
             { id: "home", label: "Home", icon: "HomeScreen" },
-            { id: "icons", label: "Icons", icon: "App", badgeText: "580" },
+            { id: "icons", label: "Icons", icon: "App", badgeText: "920" },
             { id: "settings", label: "Settings", icon: "Tune" },
           ]}
           secondaryItems={[
@@ -138,6 +138,20 @@ pub fn GlassShellDemo() -> impl IntoElement {
 | `expandedWidth` | `number` | `250` | Sidebar width in points when expanded. |
 | **Events** | `onSelect({ id })`, `onExpandedChange({ expanded })` | — | Destination activation and integrated sidebar/capsule toggle callbacks. |
 
+### `GlassActionBar`
+
+Centered floating frosted action capsule (`compose-miuix-ui/miuix` `v0.9.5-rc07`) with `Presence`-managed fade, vertical slide, and element-own blur transitions.
+
+| Prop | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `items` | `GlassActionBarItem[]` | `[]` | Action items (`{ label?, icon?, contentDescription?, disabled? }`). |
+| `visible` | `boolean` | `true` | Shows/hides the floating bar with animated enter/exit and direct `pointerEvents` gating. |
+| `enterDelayMs` | `number` | `0` | Optional enter delay in milliseconds (e.g., `100` when replacing a `NavigationBar`). |
+| `height` | `number` | `54` | Capsule height in points (`GLASS_NAV_BAR_HEIGHT`). |
+| `maxWidth` | `number` | — | Optional maximum capsule width in points. |
+| `glass` | `boolean` | `true` | Enables OS4 frosted glass material and specular edge stroke. |
+| **Events** | `onAction({ index })` | — | Fired when an enabled action item is pressed. |
+
 ### `GlassSearchOverlay`
 
 | Prop | Type | Default | Description |
@@ -151,7 +165,8 @@ pub fn GlassShellDemo() -> impl IntoElement {
 
 Switch `ThemeScope.themeStyle` between `"os4"` (default) and `"os3"`, or opt individual controls into OS4 frosted materials:
 
-- `TopAppBar`: `glass` + `progressiveBlur` (automatic glass fade-in on child `IconButton`s on scroll).
-- `NavigationBar`: `floating` + `glass` with dual-edge liquid drag-scrubbing and lockstep `showTrailingAction`.
+- `TopAppBar`: `glass` + `progressiveBlur` (automatic glass fade-in on child `IconButton`s on scroll), plus `showAlternateButtons`, `alternateNavigation`, and `alternateActions` for smooth action-mode crossfade swaps.
+- `NavigationBar`: `floating` + `glass` with dual-edge liquid drag-scrubbing, lockstep `showTrailingAction`, and `capsuleMaxWidth` (constraining the navigation capsule excluding `trailingAction`).
+- `NumberPicker`: compact `42px` default row height (`itemHeight` prop to customize).
 - `FloatingToolbar` & `FloatingActionButton`: `glass` frosted capsule / `56px` glass circular FAB.
 - `DropdownMenu`, `DropdownPreference`, `SpinnerPreference`: unified `GlassTransformPopup` bounds morph + element-own Gaussian blur.

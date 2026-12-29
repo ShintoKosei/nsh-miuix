@@ -6,7 +6,7 @@
 //!   component tokens), reactive resolution, [`ThemeScope`], and
 //!   `themes/default.json` generation.
 //! - [`foundation`]: size scale, native press feedback & motion tokens, typography,
-//!   and 580 official `miuix-icons-symbol` variable glyphs ([`Icon`] + [`Icons`]).
+//!   and 920 official `miuix-icons-symbol` variable glyphs ([`Icon`] + [`Icons`]).
 //! - [`components`]: styled Miuix components built on `nsh-core` and `nsh-base`.
 
 pub mod components;
@@ -90,6 +90,10 @@ pub use crate::{
         floating_toolbar::{
             FloatingToolbar, FloatingToolbarElement, FloatingToolbarOrientation,
             FloatingToolbarPosition, FloatingToolbarProps, floating_toolbar,
+        },
+        glass_action_bar::{
+            GlassActionBar, GlassActionBarElement, GlassActionBarEvent, GlassActionBarItem,
+            GlassActionBarProps, action_bar_max_width, glass_action_bar,
         },
         icon_button::{
             IconButton, IconButtonElement, IconButtonEvent, IconButtonProps, icon_button,
@@ -227,6 +231,7 @@ fn module(r: &mut Registry) {
     r.register::<DropdownPreference>();
     r.register::<FloatingActionButton>();
     r.register::<FloatingToolbar>();
+    r.register::<GlassActionBar>();
     r.register::<GlassNavigationRail>();
     r.register::<GlassSearchOverlay>();
     r.register::<HorizontalDivider>();

@@ -299,6 +299,12 @@ pub fn Snackbar(props: SnackbarProps, cx: Scope<SnackbarEvent>) -> impl IntoElem
                 let dx = ev.gesture.delta.x.0;
                 let thresh = (toast_w.get() * 0.35).min(120.0);
                 if dx.abs() >= thresh {
+                    let target = dx.signum() * toast_w.get().max(240.0);
+                    if reduce_motion() {
+                        swipe_x.set(target);
+                    } else {
+                        let _ = swipe_x.spring(target, MotionTokens::snackbar());
+                    }
                     cx.emit(SnackbarEvent::Dismiss);
                 } else if reduce_motion() {
                     swipe_x.set(0.0);

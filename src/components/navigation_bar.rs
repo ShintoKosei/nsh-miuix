@@ -103,6 +103,9 @@ pub struct NavigationBarProps {
     pub floating_align: Prop<Align>,
     /// Optional maximum outer row width in floating mode (e.g. `480` on `GlassPage`).
     pub max_width: Prop<Option<f32>>,
+    /// Optional maximum width of the navigation capsule itself, excluding `trailingAction`
+    /// (`GlassNavigationBarDefaults.MaxWidth`).
+    pub capsule_max_width: Prop<Option<f32>>,
     /// Smoothly animates [`Self::trailing_action`] in/out (`folme(1.0, 0.30)`) while contracting
     /// and expanding the left glass capsule width in lockstep (`true` by default).
     #[prop(default = true)]
@@ -124,6 +127,7 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
     let display_mode = computed(move || props.display_mode.get());
     let floating_align = props.floating_align;
     let max_width = props.max_width;
+    let capsule_max_width = props.capsule_max_width;
     let show_trailing = props.show_trailing_action;
     let trailing_action = props.trailing_action;
     let has_trailing = computed(move || trailing_action.get().is_some());
@@ -307,6 +311,15 @@ pub fn NavigationBar(props: NavigationBarProps, _cx: Scope<NoEvent>) -> impl Int
             move || !floating.get() || glass.get(),
             |s| s.flex_1().min_w(px(0.0)),
         )
+        .style_with(move |s| {
+            if floating.get()
+                && let Some(cmw) = capsule_max_width.get()
+            {
+                s.max_w(px(cmw))
+            } else {
+                s
+            }
+        })
         .min_h(move || {
             if floating.get() {
                 t.length(GLASS_NAV_BAR_HEIGHT)
@@ -641,6 +654,18 @@ pub fn NavigationBarItem(
             });
         });
     }
+
+    // Cancel held press state immediately if the item becomes disabled.
+    effect(move || {
+        if disabled.get() {
+            untracked(|| {
+                press_ctrl.up();
+                if let Some(c) = ctx {
+                    c.drag_pill.on_slot_press_up();
+                }
+            });
+        }
+    });
 
     // Register with parent's unified `GlassDragPill` (never clear on deselect!).
     effect(move || {

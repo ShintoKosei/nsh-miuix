@@ -16,6 +16,7 @@ import {
   DropdownMenuSub,
   DropdownMenuSubTrigger,
   DropdownPreference,
+  GlassActionBar,
   HorizontalDivider,
   Icon,
   IconButton,
@@ -1498,6 +1499,9 @@ export function GlassSubpage(props: { state: GalleryState; primary?: boolean }) 
 
   const progressiveBlur = signal(true);
   const navSearchButton = signal(true);
+  const showNavigationActions = signal(false);
+  const showTopAppBarCloseButton = signal(false);
+  const lastActionLabel = signal("");
   const tabRowPlacement = signal<"topbar" | "list">("list");
   const topBarTabRowCount = signal("4");
   const materialPreset = signal("default");
@@ -1538,6 +1542,21 @@ export function GlassSubpage(props: { state: GalleryState; primary?: boolean }) 
         }}
       />
     ) : undefined;
+
+  const renderAlternateNavBtn = () => (
+    <IconButton
+      icon="Close1"
+      accessibilityLabel="Close action mode"
+      onPress={() => showTopAppBarCloseButton.set(false)}
+    />
+  );
+
+  const glassActionItems = [
+    { icon: "Share" as const, label: "Share" },
+    { icon: "MoveFile" as const, label: "Move" },
+    { icon: "Delete" as const, label: "Delete" },
+    { icon: "More" as const, label: "More" },
+  ];
 
   const renderTopActions = () => (
     <View class="flex-row items-center gap-[8px]">
@@ -1627,6 +1646,8 @@ export function GlassSubpage(props: { state: GalleryState; primary?: boolean }) 
             hideTitle={props.primary ? state.showTopCapsule() : false}
             navigation={renderBackBtn()}
             actions={renderTopActions()}
+            showAlternateButtons={showTopAppBarCloseButton()}
+            alternateNavigation={renderAlternateNavBtn()}
             bottom={topBarBottom()}
           />
         ) : null}
@@ -1742,9 +1763,20 @@ export function GlassSubpage(props: { state: GalleryState; primary?: boolean }) 
                 onChange={(e) => progressiveBlur.set(e.checked)}
               />
               <SwitchPreference
+                title="Toggle TopAppBar Button"
+                checked={showTopAppBarCloseButton()}
+                onChange={(e) => showTopAppBarCloseButton.set(e.checked)}
+              />
+              <SwitchPreference
                 title="NavigationBar search button"
                 checked={navSearchButton()}
                 onChange={(e) => navSearchButton.set(e.checked)}
+              />
+              <SwitchPreference
+                title="ActionBar"
+                summary={lastActionLabel() ? `Last action: ${lastActionLabel()}` : undefined}
+                checked={showNavigationActions()}
+                onChange={(e) => showNavigationActions.set(e.checked)}
               />
               <DropdownPreference
                 title="TabRow placement"
@@ -1854,6 +1886,8 @@ export function GlassSubpage(props: { state: GalleryState; primary?: boolean }) 
               hideTitle={props.primary ? state.showTopCapsule() : false}
               navigation={renderBackBtn()}
               actions={renderTopActions()}
+              showAlternateButtons={showTopAppBarCloseButton()}
+              alternateNavigation={renderAlternateNavBtn()}
               bottom={topBarBottom()}
             />
           </View>
@@ -1865,66 +1899,84 @@ export function GlassSubpage(props: { state: GalleryState; primary?: boolean }) 
         class="absolute bottom-0 left-0 right-0"
         style={{ pointerEvents: "box-none" }}
       >
-        <NavigationBar
-          testID="glass-page-nav-bar"
-          floating
-          glass
-          displayMode="iconAndText"
-          maxWidth={480}
-          showTrailingAction={navSearchButton()}
-          trailingAction={
-            <BlurSurface
-              class="w-[54px] h-[54px] items-center justify-center"
-              mode="texture"
-              blurRadius={22}
-              cornerRadius={27}
-              alpha={0.82}
-            >
-              <IconButton
-                icon="Search"
-                accessibilityLabel="Glass Navigation Search"
-                onPress={() => searchOpen.set(true)}
-              />
-            </BlurSurface>
-          }
+        {!showNavigationActions() ? (
+          <NavigationBar
+            testID="glass-page-nav-bar"
+            floating
+            glass
+            displayMode="iconAndText"
+            maxWidth={480}
+            capsuleMaxWidth={420}
+            showTrailingAction={navSearchButton()}
+            trailingAction={
+              <BlurSurface
+                class="w-[54px] h-[54px] items-center justify-center"
+                mode="texture"
+                blurRadius={22}
+                cornerRadius={27}
+                alpha={0.82}
+              >
+                <IconButton
+                  icon="Search"
+                  accessibilityLabel="Glass Navigation Search"
+                  onPress={() => searchOpen.set(true)}
+                />
+              </BlurSurface>
+            }
+          >
+            <NavigationBarItem
+              label="Home"
+              icon="Desktop"
+              selected={glassNavTab() === "home"}
+              onPress={() => {
+                glassNavTab.set("home");
+                navSearchButton.set(true);
+              }}
+            />
+            <NavigationBarItem
+              label="Add"
+              icon="Add"
+              selected={glassNavTab() === "add"}
+              onPress={() => {
+                glassNavTab.set("add");
+                navSearchButton.set(false);
+              }}
+            />
+            <NavigationBarItem
+              label="Image"
+              icon="Image"
+              selected={glassNavTab() === "image"}
+              onPress={() => {
+                glassNavTab.set("image");
+                navSearchButton.set(true);
+              }}
+            />
+            <NavigationBarItem
+              label="Settings"
+              icon="Settings"
+              selected={glassNavTab() === "settings"}
+              onPress={() => {
+                glassNavTab.set("settings");
+                navSearchButton.set(false);
+              }}
+            />
+          </NavigationBar>
+        ) : null}
+        <View
+          class="w-full items-center px-[24px]"
+          style={{ pointerEvents: "box-none" }}
         >
-          <NavigationBarItem
-            label="Home"
-            icon="Desktop"
-            selected={glassNavTab() === "home"}
-            onPress={() => {
-              glassNavTab.set("home");
-              navSearchButton.set(true);
+          <GlassActionBar
+            testID="glass-action-bar"
+            items={glassActionItems}
+            visible={showNavigationActions()}
+            enterDelayMs={100}
+            onAction={(e) => {
+              const item = glassActionItems[e.index];
+              if (item) lastActionLabel.set(item.label);
             }}
           />
-          <NavigationBarItem
-            label="Add"
-            icon="Add"
-            selected={glassNavTab() === "add"}
-            onPress={() => {
-              glassNavTab.set("add");
-              navSearchButton.set(false);
-            }}
-          />
-          <NavigationBarItem
-            label="Image"
-            icon="Image"
-            selected={glassNavTab() === "image"}
-            onPress={() => {
-              glassNavTab.set("image");
-              navSearchButton.set(true);
-            }}
-          />
-          <NavigationBarItem
-            label="Settings"
-            icon="Settings"
-            selected={glassNavTab() === "settings"}
-            onPress={() => {
-              glassNavTab.set("settings");
-              navSearchButton.set(false);
-            }}
-          />
-        </NavigationBar>
+        </View>
       </View>
 
       <Dialog
@@ -2543,7 +2595,7 @@ export function AboutSubpage(props: { state: GalleryState; covered?: () => boole
           }}
         >
           <MiuixText textType="body2" tone="muted">
-            {`v${appInfo().version ?? "0.3.0"}`}
+            {`v${appInfo().version ?? "0.3.1"}`}
           </MiuixText>
         </View>
       </View>
@@ -2657,7 +2709,7 @@ export function AboutSubpage(props: { state: GalleryState; covered?: () => boole
 const THIRD_PARTY_LICENSES = [
   {
     name: "compose-miuix-ui/miuix",
-    version: "0.9.5",
+    version: "0.9.5-rc07",
     license: "Apache-2.0",
     url: "https://github.com/compose-miuix-ui/miuix",
   },

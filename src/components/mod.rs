@@ -19,6 +19,7 @@ pub mod dropdown_menu;
 pub mod dropdown_preference;
 pub mod fab;
 pub mod floating_toolbar;
+pub mod glass_action_bar;
 pub(crate) mod glass_popup;
 pub mod icon_button;
 pub mod morph_overlay;

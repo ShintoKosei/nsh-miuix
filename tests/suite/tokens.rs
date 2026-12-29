@@ -156,7 +156,7 @@ fn token_resolution_order_and_derived_scope_override() {
 #[test]
 fn icon_names_export_matches_official_symbols() {
     let names = Icons::names();
-    assert_eq!(names.len(), 580);
+    assert_eq!(names.len(), 920);
     assert!(names.iter().any(|n| n.as_ref() == "HomeScreen"));
     assert!(names.iter().any(|n| n.as_ref() == "Settings"));
     assert!(names.iter().any(|n| n.as_ref() == "Next"));

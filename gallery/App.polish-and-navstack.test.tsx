@@ -98,6 +98,7 @@ describe("nsh-miuix official OS4 gallery", () => {
     await app.waitFor("id:subpage-container", { state: "gone" });
 
     // 3. Switch from scrolled Home to IconPage -> ALL Group A icons (32 icons) MUST have non-empty visible Bounds!
+    expect(Icons.names().length).toBe(920);
     await app.press("id:glass-navigation-rail >> label:Icon");
     await app.waitFor("text:Variable Weight (wght)");
     const groupA = Icons.names().filter((n) => n.startsWith("A"));
@@ -192,5 +193,27 @@ describe("nsh-miuix official OS4 gallery", () => {
     expect(popupSb!.height).toBeGreaterThan(200);
     expect(app.layout("id:popup-scroll-indicator")).toBeNull();
     await app.keyboard.press("escape");
+  }, 60_000);
+
+  test("verifies v0.9.5-rc07 GlassActionBar action click and TopAppBar alternate navigation button", async () => {
+    const app = await open("./App.tsx", { width: 1280, height: 800, platform: "windows" });
+    await app.waitFor("id:glass-navigation-rail");
+
+    await app.waitFor("text:Glass Component");
+    await app.press("text:Glass Component");
+    await app.waitFor("text:Popup");
+    await app.scroll("text:Popup", 500);
+    await app.waitFor("text:Toggle TopAppBar Button");
+    await app.press("text:Toggle TopAppBar Button");
+    await app.waitFor("label:Close action mode");
+    await app.press("label:Close action mode");
+    await app.waitFor("label:Close action mode", { state: "gone" });
+
+    await app.waitFor("text:ActionBar");
+    await app.press("text:ActionBar");
+    await app.waitFor("id:glass-action-bar");
+    await app.wait(220);
+    await app.press("id:glass-action-bar >> text:Share");
+    await app.waitFor("text:Last action: Share");
   }, 60_000);
 });

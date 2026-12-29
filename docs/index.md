@@ -34,6 +34,6 @@ features:
     title: Three-Tier Tokens & Monet HCT
     details: 53 semantic Miuix light/dark color tokens, subtree ThemeScope overrides, 8 key seeds × 10 PaletteStyle variants, and Spec2021/2025/2026 dynamic palettes.
   - icon: 🧭
-    title: 580 Variable Symbols & 6 Platforms
+    title: 920 Variable Symbols & 6 Platforms
     details: Embedded miuix-icons-symbol TrueType contours with continuous weight (150..700), packaged natively for Windows, Linux, macOS, iOS, Android, and Web Wasm.
 ---

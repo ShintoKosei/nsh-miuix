@@ -6,10 +6,16 @@
 use nsh_core::{Size as Viewport, platform::Os, prelude::*};
 use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
-    BlurDirection, BlurMode, BreadcrumbItem, BreadcrumbVariant, IconName, blur_surface,
-    breadcrumb_bar, color_palette, icon_button, is_wide_screen, navigation_bar,
-    navigation_bar_item, navigation_rail, navigation_rail_item, rich_tooltip, scaffold,
-    scroll_area, text_field, top_app_bar,
+    BlurDirection, BlurMode, BottomSheetEvent, BreadcrumbItem, BreadcrumbVariant,
+    GlassActionBarItem, IconName, blur_surface, bottom_sheet, breadcrumb_bar, color_palette,
+    color_picker,
+    components::{
+        color_palette::{palette_grid_height, palette_indicator_metrics},
+        number_picker::NUMBER_PICKER_ROW_HEIGHT,
+    },
+    glass_action_bar, icon_button, is_wide_screen, navigation_bar, navigation_bar_item,
+    navigation_rail, navigation_rail_item, number_picker, rich_tooltip, scaffold, scroll_area,
+    text_field, theme, top_app_bar,
 };
 
 fn start_with_size<C: Component<Props = ()>>(w: f32, h: f32) -> crate::TestApp {
@@ -233,4 +239,173 @@ fn responsive_viewport_switches_navigation_rail_and_glass_navigation_bar() {
     app.wait_for("text:mode=wide tab=Settings").unwrap();
     assert_eq!(app.screen().count("id:desktop-rail").unwrap(), 1);
     assert_eq!(app.screen().count("id:mobile-glass-bar").unwrap(), 0);
+}
+
+#[component]
+fn Rc07AlignmentHarness() -> impl IntoElement {
+    let last_action = signal(-1_i32);
+    let action_visible = signal(true);
+    let show_alt = signal(None::<bool>);
+    let sheet_open = signal(false);
+    let picked_color = signal(SharedString::from("#3482ff"));
+
+    let actions = vec![
+        GlassActionBarItem {
+            label: Some("Edit".into()),
+            icon: Some(IconName::Edit),
+            content_description: Some("Edit item".into()),
+            disabled: false,
+        },
+        GlassActionBarItem {
+            label: Some("Delete".into()),
+            icon: Some(IconName::Delete),
+            content_description: Some("Delete item".into()),
+            disabled: false,
+        },
+    ];
+
+    scaffold()
+        .top_bar(
+            top_app_bar()
+                .title("RC07")
+                .show_alternate_buttons(move || show_alt.get())
+                .navigation(view().child(text("RegNav")))
+                .actions(view().child(text("RegAct")))
+                .alternate_actions(view().child(text("AltAct"))),
+        )
+        .bottom_bar(
+            glass_action_bar()
+                .items(actions)
+                .visible(move || action_visible.get())
+                .on_action(move |idx: &usize| last_action.set(*idx as i32)),
+        )
+        .child(
+            view()
+                .p(px(16.0))
+                .gap(px(8.0))
+                .child(text(move || {
+                    format!(
+                        "action={} np_h={}",
+                        last_action.get(),
+                        f32::from(theme().length(NUMBER_PICKER_ROW_HEIGHT))
+                    )
+                }))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap(px(8.0))
+                        .child(
+                            view()
+                                .test_id("toggle-alt-off")
+                                .on_press(move || show_alt.set(Some(false)))
+                                .child(text("AltOff")),
+                        )
+                        .child(
+                            view()
+                                .test_id("toggle-alt-auto")
+                                .on_press(move || show_alt.set(None))
+                                .child(text("AltAuto")),
+                        )
+                        .child(
+                            view()
+                                .test_id("toggle-bar-hide")
+                                .on_press(move || action_visible.set(false))
+                                .child(text("HideBar")),
+                        )
+                        .child(
+                            view()
+                                .test_id("toggle-sheet-open")
+                                .on_press(move || sheet_open.set(true))
+                                .child(text("OpenSheet")),
+                        ),
+                )
+                .child(
+                    number_picker()
+                        .test_id("np-default")
+                        .default_value(5)
+                        .min(0)
+                        .max(10),
+                )
+                .child(
+                    number_picker()
+                        .test_id("np-custom")
+                        .default_value(2)
+                        .min(0)
+                        .max(5)
+                        .item_height(Some(50.0)),
+                )
+                .child(
+                    color_picker()
+                        .test_id("cp-tap")
+                        .value(move || Some(picked_color.get()))
+                        .on_change(move |hex: &SharedString| picked_color.set(hex.clone())),
+                )
+                .child(
+                    bottom_sheet()
+                        .open(move || Some(sheet_open.get()))
+                        .title(Some("Sheet".into()))
+                        .on_open_change(move |ev: &BottomSheetEvent| {
+                            if let BottomSheetEvent::OpenChange(open, _) = ev {
+                                sheet_open.set(*open);
+                            }
+                        })
+                        .child(text("SheetBody")),
+                ),
+        )
+}
+
+#[test]
+fn rc07_alignment_glass_action_bar_top_bar_alt_picker_palette_sheet() {
+    // 1. Pure geometry checks aligned with v0.9.5-rc07.
+    assert_eq!(palette_indicator_metrics(40.0, 40.0), (20.0, 6.0, 2.0));
+    let (d_small, s_small, g_small) = palette_indicator_metrics(15.0, 20.0);
+    assert!((d_small - 12.0).abs() < 1e-4);
+    assert!((s_small - 3.6).abs() < 1e-4);
+    assert!((g_small - 1.2).abs() < 1e-4);
+    assert_eq!(palette_grid_height(700.0, 13, 7, 180.0), 180.0);
+    assert!(palette_grid_height(260.0, 13, 7, 180.0) < 180.0);
+
+    // 2. Headless UI harness for GlassActionBar, TopAppBar alternate slots, NumberPicker, ColorPicker, BottomSheet.
+    let mut app = start_with_size::<Rc07AlignmentHarness>(393.0, 852.0);
+    assert!(app.shows("action=-1 np_h=42"));
+    assert_eq!(app.screen().count("id:glass-action-bar").unwrap(), 1);
+    assert_eq!(
+        app.screen()
+            .count("id:top-app-bar-actions-alternate")
+            .unwrap(),
+        1
+    );
+
+    app.press("label:Edit item").unwrap();
+    app.wait_for("text:action=0 np_h=42").unwrap();
+    app.press("label:Delete item").unwrap();
+    app.wait_for("text:action=1 np_h=42").unwrap();
+
+    // showAlternateButtons=false restores regular actions and hides alternate actions slot.
+    app.press("id:toggle-alt-off").unwrap();
+    app.wait_for("text:RegAct").unwrap();
+    assert_eq!(
+        app.screen()
+            .count("id:top-app-bar-actions-alternate")
+            .unwrap(),
+        0
+    );
+
+    app.press("id:toggle-alt-auto").unwrap();
+    app.wait_for("text:AltAct").unwrap();
+    assert_eq!(
+        app.screen()
+            .count("id:top-app-bar-actions-alternate")
+            .unwrap(),
+        1
+    );
+
+    // Both NumberPicker instances (default 42px and custom 50px) and ColorPicker mount cleanly.
+    assert_eq!(app.screen().count("id:np-default").unwrap(), 1);
+    assert_eq!(app.screen().count("id:np-custom").unwrap(), 1);
+    assert_eq!(app.screen().count("id:cp-tap").unwrap(), 1);
+
+    // BottomSheet opens cleanly when requested.
+    app.press("id:toggle-sheet-open").unwrap();
+    app.wait_for("text:SheetBody").unwrap();
 }

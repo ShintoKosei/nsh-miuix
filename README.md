@@ -6,7 +6,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-A safe Rust UI component library built as a single [nshm](https://nsh.dev/docs/nshm) (`#[native_module("nsh-miuix")]`) for [Native Shell](https://github.com/longbridge/nsh), natively implementing the Xiaomi HyperOS 4 design language aligned with the [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (`v0.9.5+`) specification — one native core shared across **TSX** and **Rust** applications.
+A safe Rust UI component library built as a single [nshm](https://nsh.dev/docs/nshm) (`#[native_module("nsh-miuix")]`) for [Native Shell](https://github.com/longbridge/nsh), natively implementing the Xiaomi HyperOS 4 design language aligned with the [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (`v0.9.5-rc07`) specification — one native core shared across **TSX** and **Rust** applications.
 
 [![CI](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml/badge.svg)](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml)
 [![NSH](https://img.shields.io/badge/NSH-0.11-16A34A)](https://nsh.dev)
@@ -42,7 +42,7 @@ A safe Rust UI component library built as a single [nshm](https://nsh.dev/docs/n
 - **Authentic HyperOS 4 Glass & Progressive Blur**: Hardware backdrop blur, 4-direction multi-slice `ProgressiveBlur`, `BgEffectSurface` OS2/OS3 dynamic aurora meshes, directional Lambertian specular rim strokes, and a single-container cross-space morphing `GlassNavigationRail` (expanded left sidebar ⇄ collapsed centered top capsule).
 - **Closed-Form Physics Springs**: Exact Folme (`ω = 2π / r`, `k = ω²`) and Compose spring channels preserving instantaneous velocity across mid-flight interruptions, paired with real element-own Gaussian blur transitions (`GlassTransformPopup` & `GlassDropdownPopup`).
 - **Three-Tier Tokens & Monet HCT Palettes**: 53 semantic Miuix Light/Dark tokens (`Colors.kt`), subtree `ThemeScope` overrides, spring-animated `globalScale`, and runtime Monet dynamic color generation (`8` key color seeds × `10` `PaletteStyle` variants × `Spec2021 / Spec2025 / Spec2026`).
-- **580 Variable Symbols & Bundled Full MiSans**: Built-in `miuix-icons-symbol` TrueType contour decoder supporting continuous variable weight (`wght = 150..700`), paired with bundled 4-weight full Simplified Chinese + Latin `MiSans` WOFF2 fonts (zero system font fallback).
+- **920 Variable Symbols & Bundled Full MiSans**: Built-in `miuix-icons-symbol` TrueType contour decoder supporting continuous variable weight (`wght = 150..700`), paired with bundled 4-weight full Simplified Chinese + Latin `MiSans` WOFF2 fonts (zero system font fallback).
 - **Built-in Agent Skill (`skills/nsh-miuix`)**: Ships an official specification skill package so coding agents (Claude Code, Codex, Cursor, Gemini, etc.) can load it with a single command and naturally pick up `ThemeScope`, 50+ component Props/Event signatures, three-tier tokens, Monet palettes, and NSH 0.11 conventions without verbose manual prompts.
 
 ---
@@ -57,7 +57,7 @@ Unlike Compose Multiplatform where Miuix is split across multiple Gradle artifac
 | `miuix-preference` | `*Preference` & `DropdownMenu*` | Full-row interactive preferences (`Arrow`, `Switch`, `Checkbox`, `RadioButton`, `Slider`, `Dropdown`, `Spinner`) and cascading submenus |
 | `miuix-glass` | `GlassNavigationRail`, `glass_popup`, `GlassSearchOverlay` | OS4 frosted glass shell, speed-swapped arc dropdowns, liquid dual-edge `GlassDragPill`, glass dialogs, sheets, toolbars, and FABs |
 | `miuix-blur` & `miuix-material` | `BlurSurface` & `BgEffectSurface` | `Texture`, `Foreground`, and 4-way `Progressive` blur with `ColorBlendToken` layers, grain noise, specular `EdgeStroke`, and OS2/OS3 aurora backdrops |
-| `miuix-icons-symbol` | `Icon` & `Icons` (`src/foundation/symbol.rs`) | All 580 official variable symbols decoded natively from Base91 contours (`wght 150..700`), exported to TSX via `Icons.names()` |
+| `miuix-icons-symbol` | `Icon` & `Icons` (`src/foundation/symbol.rs`) | All 920 official variable symbols decoded natively from Base91 contours (`wght 150..700`), exported to TSX via `Icons.names()` |
 | `miuix-nav` | `NavStack`, `TabDeck`, `TabPane` | Physical Push/Pop navigation (`Miuix`, `AOSP`, `Expansion`) with corner clip, dim scrim, input shield, interactive mouse/touch `Swipe Back`, and cross-axis pager |
 
 <details>

@@ -6,7 +6,7 @@
 2. **Wrap `nsh-base` for accessible behavior.** Interactive controls wrap their `nsh_base` counterpart (`button`, `switch`, `checkbox`, `radio_group`/`radio`, `tabs`/`tab`, `slider`, `select`, `dialog`, `sheet`, `toast`, `scrollbar`, `tooltip`, `popover`) and `nsh_core::element::input` for keyboard navigation, focus management, Escape/outside-press dismissal, and ARIA/UIA roles.
 3. **Zero hardcoded color literals.** All colors, radii, spacing, and typography sizes resolve reactively through `crate::theme::theme()` tokens declared via `tokens!`.
 4. **Portal `ThemeScope` inheritance.** Overlays (`Dialog`, `BottomSheet`, `DropdownMenu`, `DropdownPreference`, `SpinnerPreference`) capture the enclosing scope via `capture_scope()` and re-provide it inside their portal so subtree light/dark overrides, Monet palettes, and density scale stay synchronized.
-5. **Single source of truth for icons.** All 580 variable symbol outlines live in Rust (`src/foundation/symbol_data.rs`) and export to TSX via `Icons.names()` and `Icons.category(name)`.
+5. **Single source of truth for icons.** All 920 variable symbol outlines live in Rust (`src/foundation/symbol_data.rs`) and export to TSX via `Icons.names()` and `Icons.category(name)`.
 
 ## Critical NSH 0.11 Engineering Safeguards
 

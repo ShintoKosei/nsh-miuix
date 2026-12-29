@@ -251,12 +251,12 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
                 }
                 let distance = e.value_y.unwrap_or(0.0).max(0.0);
                 let h = sheet_h.get().max(1.0);
-                // Exact `BottomSheetContentLayout.kt:616-623`: 30% of min(h, 500), 150pt, or 800pt/s flick.
+                // Exact `BottomSheetContentLayout.kt:616-623`: 30% of min(h, 500), 150pt, or 800pt/s flick
+                // (including smooth dismissal during overscroll/drag rebound).
                 let dismiss = !e.cancelled
-                    && distance > 0.0
                     && (distance >= h.min(500.0) * 0.30
                         || distance >= 150.0
-                        || e.velocity_y >= 800.0);
+                        || (distance >= -4.0 && e.velocity_y >= 800.0));
                 if dismiss {
                     request_close(OpenChangeReason::Swipe);
                     // If controlled `open` declined closing, spring smoothly back to rest.

@@ -34,6 +34,6 @@ features:
     title: 三层设计令牌与莫奈动态取色
     details: 完整 53 项 Miuix 亮/暗语义色彩、子树级 ThemeScope 覆写，支持 8 种种子色 × 10 种调色板风格 × Spec2021/2025/2026 柔和感知色板。
   - icon: 🧭
-    title: 580 枚可变字重图标 & 全平台原生打包
+    title: 920 枚可变字重图标 & 全平台原生打包
     details: 内置官方 miuix-icons-symbol 矢量轮廓（连续字重 wght 150..700），一键编译 Windows、Linux、macOS、iOS、Android 与 Web Wasm。
 ---

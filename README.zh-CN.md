@@ -6,7 +6,7 @@
 
 [English](README.md) · **简体中文**
 
-基于纯安全 Rust 编写的 [Native Shell](https://github.com/longbridge/nsh) 原生模块（[nshm](https://nsh.dev/docs/nshm)，`#[native_module("nsh-miuix")]`），遵循 Xiaomi HyperOS 4 与 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（`v0.9.5+`）设计规范原生实现 —— 一套 Rust 核心同时驱动 **TSX** 与 **Rust** 跨平台应用。
+基于纯安全 Rust 编写的 [Native Shell](https://github.com/longbridge/nsh) 原生模块（[nshm](https://nsh.dev/docs/nshm)，`#[native_module("nsh-miuix")]`），遵循 Xiaomi HyperOS 4 与 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（`v0.9.5-rc07`）设计规范原生实现 —— 一套 Rust 核心同时驱动 **TSX** 与 **Rust** 跨平台应用。
 
 [![CI](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml/badge.svg)](https://github.com/ShintoKosei/nsh-miuix/actions/workflows/ci.yml)
 [![NSH](https://img.shields.io/badge/NSH-0.11-16A34A)](https://nsh.dev)
@@ -42,7 +42,7 @@
 - **原生 OS4 毛玻璃与渐进光学模糊**：实装硬件级离屏高斯模糊、四向多切片渐进模糊（`ProgressiveBlur`）、`BgEffectSurface` OS2/OS3 动态流光背景、斜向兰伯特高光内描边（`EdgeStroke`），以及单容器跨空间一体形变导航 `GlassNavigationRail`（展开态左侧悬浮栏 ⇄ 收起态顶部居中胶囊）。
 - **解析闭式物理弹簧引擎**：严格按上游 Folme（`ω = 2π / r`, `k = ω²`）与 Compose 阻尼弹簧公式换算，中途打断或反向切换 100% 继承瞬时位置与速度；统一承载 `GlassTransformPopup` 与 `GlassDropdownPopup` 元素自身实时高斯模糊形变。
 - **三层设计令牌与莫奈（Monet）动态取色**：完整覆盖 53 项 Miuix 亮/暗语义 Token（`Colors.kt`）、子树级 `ThemeScope` 覆写、松手弹性缩放 `globalScale`，以及运行时莫奈 HCT 柔和感知色板（`8` 种种子色 × `10` 种 `PaletteStyle` 风格 × `Spec2021 / Spec2025 / Spec2026`）。
-- **580 枚可变字重图标 & 内置完整中文 `MiSans`**：原生解码官方 `miuix-icons-symbol` 矢量轮廓（支持 `wght = 150..700` 连续可变字重），并内置 4 字重完整简体中文 + 拉丁 `MiSans` WOFF2 字库（零系统字体回退）。
+- **920 枚可变字重图标 & 内置完整中文 `MiSans`**：原生解码官方 `miuix-icons-symbol` 矢量轮廓（支持 `wght = 150..700` 连续可变字重），并内置 4 字重完整简体中文 + 拉丁 `MiSans` WOFF2 字库（零系统字体回退）。
 - **内置 Agent Skill 规范包（`skills/nsh-miuix`）**：仓库原生附带 AI 编程代理技能包，支持 Claude Code、Codex、Cursor、Gemini 等工具一键加载并自然学习 `ThemeScope`、50+ 组件 Props/事件签名、三层设计令牌、莫奈动态取色与 NSH 0.11 最佳实践，无需手写冗长提示词。
 
 ---
@@ -57,7 +57,7 @@
 | `miuix-preference` | `*Preference` & `DropdownMenu*` | 整行可交互设置项（`Arrow`、`Switch`、`Checkbox`、`RadioButton`、`Slider`、`Dropdown`、`Spinner`）与原地展开二级级联菜单 |
 | `miuix-glass` | `GlassNavigationRail`、`glass_popup`、`GlassSearchOverlay` | OS4 毛玻璃外壳、速度互换弧线下拉框、双边缘液态拉伸滑块 `GlassDragPill`、玻璃弹窗、底部抽屉、悬浮工具栏与 FAB |
 | `miuix-blur` & `miuix-material` | `BlurSurface` & `BgEffectSurface` | `Texture` / `Foreground` / 四向 `Progressive` 模糊、`ColorBlendToken` 混合层、噪点纹理、高光内描边与 OS2/OS3 流光网格背景 |
-| `miuix-icons-symbol` | `Icon` & `Icons` (`src/foundation/symbol.rs`) | 原生 Base91 + TrueType 轮廓解码全部 580 枚官方可变字重符号（`wght 150..700`），向 TSX 导出 `Icons.names()` |
+| `miuix-icons-symbol` | `Icon` & `Icons` (`src/foundation/symbol.rs`) | 原生 Base91 + TrueType 轮廓解码全部 920 枚官方可变字重符号（`wght 150..700`），向 TSX 导出 `Icons.names()` |
 | `miuix-nav` | `NavStack`、`TabDeck`、`TabPane` | 多层级物理推入/返回栈（`Miuix` / `AOSP` / `Expansion`），支持圆角裁剪、视差暗化、转场防穿透、鼠标/触摸左滑返回与跨轴拖拽切页 |
 
 <details>

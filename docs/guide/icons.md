@@ -1,10 +1,10 @@
 # Icons & Typography
 
-`nsh-miuix` bundles both the complete **580-glyph `miuix-icons-symbol` variable vector library** and **4 full Simplified Chinese + Latin weights of Xiaomi `MiSans`** directly inside the native module—delivering identical rendering on Windows, Linux, macOS, iOS, Android, and Web with zero system-font fallback drift.
+`nsh-miuix` bundles both the complete **920-glyph `miuix-icons-symbol` variable vector library** and **4 full Simplified Chinese + Latin weights of Xiaomi `MiSans`** directly inside the native module—delivering identical rendering on Windows, Linux, macOS, iOS, Android, and Web with zero system-font fallback drift.
 
-## 580 Official Variable Symbols (`Icon` & `Icons`)
+## 920 Official Variable Symbols (`Icon` & `Icons`)
 
-All 580 PascalCase symbol outlines from `compose-miuix-ui/miuix` (`miuix-icons-symbol`) are compressed as Base91 TrueType contours in `src/foundation/symbol_data.rs` and decoded natively onto an NSH `CanvasView` with per-`(glyph, wght)` drawing cache.
+All 920 PascalCase symbol outlines from `compose-miuix-ui/miuix` (`miuix-icons-symbol`) are compressed as Base91 TrueType contours in `src/foundation/symbol_data.rs` and decoded natively onto an NSH `CanvasView` with per-`(glyph, wght)` drawing cache.
 
 - **Continuous variable weight (`wght`)**: `150.0` to `700.0` (integer-quantized so every `step=1` drag tick is crisp).
 - **Named `IconWeight` presets**:
@@ -27,7 +27,7 @@ All 580 PascalCase symbol outlines from `compose-miuix-ui/miuix` (`miuix-icons-s
 ```tsx [TSX]
 import { Icon, Icons } from "nsh-miuix";
 
-const allNames: string[] = Icons.names();       // 580 sorted PascalCase names
+const allNames: string[] = Icons.names();       // 920 sorted PascalCase names
 const category: string = Icons.category("Tune"); // "Core" | "Content" | "Layout"
 
 export function IconDemo() {
@@ -48,7 +48,7 @@ use nsh_miuix::*;
 #[component]
 pub fn IconDemo() -> impl IntoElement {
     let names = Icons::names();
-    let _count = names.len(); // 580
+    let _count = names.len(); // 920
 
     view()
         .flex_row()

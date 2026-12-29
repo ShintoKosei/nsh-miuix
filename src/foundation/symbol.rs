@@ -498,6 +498,12 @@ pub fn find_symbol_index(raw: &str) -> usize {
         "bell" | "Bell" => "NotificationsStatusBar",
         "sparkles" | "Sparkles" => "SystemPersonalization",
         "panel-left" | "PanelLeft" => "Sidebar",
+        // Legacy v0.9.5-rc04 symbol names renamed/replaced in v0.9.5-rc07.
+        "BankCards" => "BankCardFill",
+        "BookmarkSelected" => "BookmarkFill",
+        "SelfieLine1" => "Selfie",
+        "WeatherForecastPlay" => "StartFill",
+        "FingerprintFacePassword" => "Fingerprint",
         _ => raw,
     };
     if let Ok(idx) = SYMBOLS.binary_search_by_key(&mapped, |s| s.name) {
@@ -528,8 +534,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decodes_all_580_official_symbols() {
-        assert_eq!(SYMBOLS.len(), 580);
+    fn decodes_all_official_symbols() {
+        assert_eq!(SYMBOLS.len(), 920);
+        for (alias, target) in [
+            ("BankCards", "BankCardFill"),
+            ("BookmarkSelected", "BookmarkFill"),
+            ("SelfieLine1", "Selfie"),
+            ("WeatherForecastPlay", "StartFill"),
+            ("FingerprintFacePassword", "Fingerprint"),
+        ] {
+            let alias_idx = find_symbol_index(alias);
+            let target_idx = find_symbol_index(target);
+            assert_eq!(
+                alias_idx, target_idx,
+                "legacy alias '{alias}' should resolve to '{target}'"
+            );
+            assert_eq!(SYMBOLS[alias_idx].name, target);
+        }
         for (idx, spec) in SYMBOLS.iter().enumerate() {
             let outline = outline_for(idx);
             assert!(

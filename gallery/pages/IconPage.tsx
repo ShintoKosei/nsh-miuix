@@ -179,7 +179,7 @@ export function IconPage(props: { state: GalleryState }) {
   });
 
   const filtered = computed(() => rankFilterIcons(query()));
-  // In Glass mode, keep main 580-icon list untouched so scroll position is 100% preserved
+  // In Glass mode, keep main 920-icon list untouched so scroll position is 100% preserved
   // when opening/closing the viewport-top floating GlassSearchOverlay.
   const mainRows = computed(() =>
     listMounted()
@@ -213,7 +213,7 @@ export function IconPage(props: { state: GalleryState }) {
     state.resolvedDark() ? "#242424" : "#ffffff",
   );
   // Lightweight zero-AnimatedValue grid cell styles (pure CSS `:hover` / `:active`, zero Rust
-  // mouse callbacks or `on_layout` listeners across 580 icons).
+  // mouse callbacks or `on_layout` listeners across 920 icons).
   const iconCellClass = computed(() =>
     state.resolvedDark()
       ? "flex-1 min-w-0 py-[10px] px-[4px] rounded-[12px] items-center justify-center gap-[6px] hover:bg-white/[0.08] active:bg-white/[0.14]"
@@ -418,7 +418,7 @@ export function IconPage(props: { state: GalleryState }) {
       </ScrollSync>
 
       {/* Exact `GlassSearchOverlay.kt`: smooth Presence slide-down frosted search pill + circular close `×`;
-          underlying 580-icon grid stays visible through translucent blur until a query is typed (zero white flash!). */}
+          underlying 920-icon grid stays visible through translucent blur until a query is typed (zero white flash!). */}
       <GlassSearchOverlay
         testID="icon-search-overlay"
         open={state.topAppBarStyle() === "glass" && searchOpen()}

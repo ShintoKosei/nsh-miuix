@@ -20,7 +20,7 @@ use crate::{
     },
     theme::{
         semantic::{
-            DISABLED_ON_SECONDARY, ON_SURFACE, ON_SURFACE_VARIANT_ACTIONS, RADIUS_MD,
+            DISABLED_ON_SECONDARY_VARIANT, ON_SURFACE, ON_SURFACE_VARIANT_ACTIONS, RADIUS_MD,
             SURFACE_CONTAINER_HIGH, TEXT_TITLE1,
         },
         theme,
@@ -33,12 +33,12 @@ tokens! {
     NUMBER_PICKER_HIGHLIGHT: Color = "number-picker-highlight" => |t| t.color(SURFACE_CONTAINER_HIGH),
     /// NumberPicker selected digit color (`on-surface`).
     NUMBER_PICKER_FOREGROUND: Color = "number-picker-foreground" => |t| t.color(ON_SURFACE),
-    /// NumberPicker disabled digit color (`disabled-on-secondary`).
-    NUMBER_PICKER_DISABLED_FOREGROUND: Color = "number-picker-disabled-foreground" => |t| t.color(DISABLED_ON_SECONDARY),
+    /// NumberPicker disabled digit color (`disabled-on-secondary-variant`).
+    NUMBER_PICKER_DISABLED_FOREGROUND: Color = "number-picker-disabled-foreground" => |t| t.color(DISABLED_ON_SECONDARY_VARIANT),
     /// NumberPicker stepper chevron color (`on-surface-variant-actions`).
     NUMBER_PICKER_CHEVRON: Color = "number-picker-chevron" => |t| t.color(ON_SURFACE_VARIANT_ACTIONS),
-    /// NumberPicker row height (`45px`, exact `NumberPickerDefaults.ItemHeight`).
-    NUMBER_PICKER_ROW_HEIGHT: Length = "number-picker-row-height" => |t| t.px(45.0),
+    /// NumberPicker row height (`42px`, exact `NumberPickerDefaults.ItemHeight` in v0.9.5-rc07).
+    NUMBER_PICKER_ROW_HEIGHT: Length = "number-picker-row-height" => |t| t.px(42.0),
     /// NumberPicker center band corner radius (`radius-md`, `12px`).
     NUMBER_PICKER_RADIUS: Length = "number-picker-radius" => |t| t.length(RADIUS_MD),
 }
@@ -71,6 +71,8 @@ pub struct NumberPickerProps {
     /// Disables interaction and dims the wheel.
     #[prop(default)]
     pub disabled: Prop<bool>,
+    /// Optional vertical row spacing in points (defaults to `NUMBER_PICKER_ROW_HEIGHT`, `42px`).
+    pub item_height: Prop<Option<f32>>,
     /// Accessible label for screen readers.
     pub accessibility_label: Prop<Option<SharedString>>,
 }
@@ -158,8 +160,23 @@ pub fn NumberPicker(props: NumberPickerProps, cx: Scope<NumberPickerEvent>) -> i
             .clamp(lo, hi)
     };
 
-    let row_height = move || t.length(NUMBER_PICKER_ROW_HEIGHT);
-    let rh_px = f32::from(t.length(NUMBER_PICKER_ROW_HEIGHT)).max(1.0);
+    let row_height = move || {
+        props
+            .item_height
+            .get()
+            .filter(|h| *h > 0.0)
+            .map(px)
+            .unwrap_or_else(|| t.length(NUMBER_PICKER_ROW_HEIGHT))
+    };
+    let rh_px = f32::from(
+        props
+            .item_height
+            .get_untracked()
+            .filter(|h| *h > 0.0)
+            .map(px)
+            .unwrap_or_else(|| t.length(NUMBER_PICKER_ROW_HEIGHT)),
+    )
+    .max(1.0);
 
     let commit_value = move |next: i32| {
         if disabled.get_untracked() || next == untracked(current) {

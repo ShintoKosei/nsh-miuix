@@ -4,14 +4,14 @@
 bundles, or references the following open-source projects and assets:
 
 ## Miuix (`compose-miuix-ui/miuix`)
-- **Version**: `0.9.5`
+- **Version**: `0.9.5-rc07`
 - **Source**: https://github.com/compose-miuix-ui/miuix
 - **License**: Apache-2.0
 - **Usage**: Sole authoritative HyperOS / OS4 design language reference:
   - Light/Dark color palette (`Colors.kt`), typography scale (`TextStyles.kt`),
     spacing/radius/motion conventions (`miuix-ui`, `miuix-preference`,
     `miuix-blur`, `miuix-glass`).
-  - Official `miuix-icons-symbol` variable symbol outline table (`580` glyphs,
+  - Official `miuix-icons-symbol` variable symbol outline table (`920` glyphs,
     continuous `wght` axis `150..700`, decoded by `src/foundation/symbol.rs`
     ported from `SymbolOutline.kt`). Note: per upstream `generate_symbols.py`,
     upstream outlines were extracted from Xiaomi HyperOS variable symbol fonts

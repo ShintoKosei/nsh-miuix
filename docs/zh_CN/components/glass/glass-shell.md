@@ -2,7 +2,7 @@
 
 原生 HyperOS 4 半透明玻璃交互外壳：单容器跨空间一体形变导航 `GlassNavigationRail`（展开态左侧悬浮毛玻璃侧栏 ⇄ 收起态顶部居中悬浮胶囊）、悬浮 `GlassSearchOverlay`，以及贯穿顶栏、底栏、工具栏、FAB 与弹窗的 OS4 `glass` 材质模式。
 
-包含组件：`GlassNavigationRail`、`GlassSearchOverlay` 及 OS4 `glass` 控件家族。
+包含组件：`GlassNavigationRail`、`GlassActionBar`、`GlassSearchOverlay` 及 OS4 `glass` 控件家族。
 
 ## 使用示例
 
@@ -36,7 +36,7 @@ export function GlassShellDemo() {
           active={active()}
           items={[
             { id: "home", label: "首页", icon: "HomeScreen" },
-            { id: "icons", label: "图标", icon: "App", badgeText: "580" },
+            { id: "icons", label: "图标", icon: "App", badgeText: "920" },
             { id: "settings", label: "设置", icon: "Tune" },
           ]}
           secondaryItems={[
@@ -138,6 +138,20 @@ pub fn GlassShellDemo() -> impl IntoElement {
 | `expandedWidth` | `number` | `250` | 展开态左侧栏宽度（点）。 |
 | **事件** | `onSelect({ id })`、`onExpandedChange({ expanded })` | — | 导航项点击与内置侧栏/胶囊折叠切换回调。 |
 
+### `GlassActionBar`
+
+居中悬浮毛玻璃操作胶囊（对齐 `compose-miuix-ui/miuix` `v0.9.5-rc07`），内置 `Presence` 淡入淡出、位移与元素自身高斯模糊过渡。
+
+| 属性 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| `items` | `GlassActionBarItem[]` | `[]` | 操作项列表（`{ label?, icon?, contentDescription?, disabled? }`）。 |
+| `visible` | `boolean` | `true` | 控制操作栏动效显隐，并直接绑定 `pointerEvents` 防穿透。 |
+| `enterDelayMs` | `number` | `0` | 入场延迟（毫秒），与底部 `NavigationBar` 切换时可设为 `100`。 |
+| `height` | `number` | `54` | 胶囊高度（点，`GLASS_NAV_BAR_HEIGHT`）。 |
+| `maxWidth` | `number` | — | 可选最大胶囊宽度（点）。 |
+| `glass` | `boolean` | `true` | 开启 OS4 毛玻璃材质与高光内描边。 |
+| **事件** | `onAction({ index })` | — | 点击可用操作项时触发。 |
+
 ### `GlassSearchOverlay`
 
 | 属性 | 类型 | 默认值 | 说明 |
@@ -151,7 +165,8 @@ pub fn GlassShellDemo() -> impl IntoElement {
 
 可通过 `ThemeScope.themeStyle` 在 `"os4"`（默认）与 `"os3"` 之间全局切换，也可在单个控件上开启毛玻璃效果：
 
-- `TopAppBar`：`glass` + `progressiveBlur`（滚动时子级 `IconButton` 自动显现毛玻璃圆形胶囊）。
-- `NavigationBar`：`floating` + `glass`，支持双边缘液态拖拽滑块与联动 `showTrailingAction`。
+- `TopAppBar`：`glass` + `progressiveBlur`（滚动时子级 `IconButton` 自动显现毛玻璃圆形胶囊），新增 `showAlternateButtons`、`alternateNavigation`、`alternateActions` 支持操作模式平滑交叉切换。
+- `NavigationBar`：`floating` + `glass`，支持双边缘液态拖拽滑块、联动 `showTrailingAction` 以及 `capsuleMaxWidth`（仅约束主导航胶囊宽度，不含 `trailingAction`）。
+- `NumberPicker`：默认行高对齐上游为 `42px`（可通过 `itemHeight` 自定义）。
 - `FloatingToolbar` 与 `FloatingActionButton`：`glass` 悬浮毛玻璃工具栏与 `56px` 毛玻璃圆形 FAB。
 - `DropdownMenu`、`DropdownPreference`、`SpinnerPreference`：共享原生 `GlassTransformPopup` 边界形变与元素自身高斯模糊。

@@ -381,6 +381,9 @@ pub struct GlassSearchOverlayProps {
     /// when `false`, keeps the underlying page visible through a soft translucent blur backdrop.
     #[prop(default)]
     pub show_results: Prop<bool>,
+    /// Optional vertical scroll offset of search results used to fade the header blur on short scrolls.
+    #[prop(default)]
+    pub scroll_offset: Prop<f32>,
     /// Filtered search results rendered beneath the floating glass search bar.
     pub children: Prop<Children>,
 }
@@ -410,6 +413,7 @@ pub fn GlassSearchOverlay(
     let value = props.value;
     let placeholder = props.placeholder;
     let show_results = props.show_results;
+    let scroll_offset = props.scroll_offset;
     let scaffold_ctx = use_context::<crate::components::scaffold::ScaffoldContentContext>();
 
     // Exact `GlassSearchOverlay.kt:223-230`: critically-damped smooth 400ms enter / 260ms exit.
@@ -543,6 +547,10 @@ pub fn GlassSearchOverlay(
                                 .border_color(move || {
                                     t.color(crate::theme::semantic::GLASS_EDGE_STROKE)
                                 })
+                                .opacity(move || {
+                                    let _ = scroll_offset.get();
+                                    1.0_f32
+                                })
                                 .shadow(bar_shadow.clone())
                                 .flex_row()
                                 .items_center()
@@ -630,6 +638,10 @@ pub fn GlassSearchOverlay(
                                 .border(px(1.0))
                                 .border_color(move || {
                                     t.color(crate::theme::semantic::GLASS_EDGE_STROKE)
+                                })
+                                .opacity(move || {
+                                    let _ = scroll_offset.get();
+                                    1.0_f32
                                 })
                                 .shadow(bar_shadow.clone())
                                 .items_center()

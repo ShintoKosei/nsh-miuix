@@ -65,6 +65,25 @@ pub fn color_slider_value_at(pointer_x: f32, width: f32, height: f32) -> f32 {
     ((pointer_x.clamp(r, width - r) - r) / effective_w).clamp(0.0, 1.0)
 }
 
+/// Computes `(diameter, stroke_width, glow_spread)` for the [`ColorPalette`] selection ring
+/// scaled proportionally to `min(cell_w, cell_h).min(25.0)` (exact `ColorPalette.kt` v0.9.5-rc07:
+/// `radius = 0.4`, `stroke = 0.24`, `glowSpread = 0.08`, reference swatch `25.dp`).
+pub fn palette_indicator_metrics(cell_w: f32, cell_h: f32) -> (f32, f32, f32) {
+    let swatch = cell_w.min(cell_h).max(0.0);
+    let scale = swatch.min(25.0);
+    (scale * 0.8, scale * 0.24, scale * 0.08)
+}
+
+/// Computes the compact responsive [`ColorPalette`] grid height for a given width,
+/// clamping to `max_height` (`180px` default) per `ColorPalette.kt` v0.9.5-rc07.
+pub fn palette_grid_height(width: f32, cols: usize, rows: usize, max_height: f32) -> f32 {
+    if width <= 1.0 || cols == 0 || rows == 0 {
+        return max_height;
+    }
+    let aspect = cols as f32 / rows as f32;
+    (width / aspect).min(max_height).max(1.0)
+}
+
 /// Computes the `(s, v)` saturation/value ramp for row `row` out of `rows`,
 /// matching `ColorPalette.kt` `buildRowSV`.
 pub fn palette_row_sv(row: usize, rows: usize) -> (f32, f32) {
@@ -524,15 +543,42 @@ pub fn ColorPalette(props: ColorPaletteProps, cx: Scope<ColorPaletteEvent>) -> i
         }]
     };
 
+    // Exact `ColorPalette.kt` v0.9.5-rc07: scale ring diameter/stroke/glow proportionally
+    // to `min(cell_w, cell_h).min(25.0)` (`0.8 / 0.24 / 0.08` normalized to 25dp swatch).
+    let indicator_metrics = move || {
+        let max_h = f32::from(t.length(COLOR_PALETTE_HEIGHT));
+        let gw = grid_w.get();
+        let gh = if grid_h.get() > 1.0 {
+            grid_h.get()
+        } else {
+            palette_grid_height(gw, total_cols, rows, max_h)
+        };
+        let cw = if gw > 1.0 {
+            gw / total_cols as f32
+        } else {
+            25.0
+        };
+        let ch = if gh > 1.0 { gh / rows as f32 } else { 25.0 };
+        palette_indicator_metrics(cw, ch)
+    };
+    let ring_shadow_base = t.color(COLOR_PALETTE_RING_SHADOW).light;
+
     let grid_indicator = view()
         .test_id("color-palette-grid-indicator")
         .absolute()
-        .w(px(COLOR_SLIDER_THUMB_SIZE))
-        .h(px(COLOR_SLIDER_THUMB_SIZE))
+        .w(move || px(indicator_metrics().0))
+        .h(move || px(indicator_metrics().0))
         .rounded(move || t.length(RADIUS_FULL))
-        .border(px(6.0))
+        .border(move || px(indicator_metrics().1))
         .border_color(move || t.color(COLOR_PALETTE_RING))
-        .shadow(ring_shadow.clone())
+        .shadow(vec![BoxShadow {
+            offset_x: px(0.0),
+            offset_y: px(0.0),
+            blur: px(4.0),
+            spread: px(2.0),
+            color: ring_shadow_base.into(),
+            inset: false,
+        }])
         .pointer_events(PointerEvents::None)
         .left(move || {
             let (_, col) = sel_cell.get();
@@ -542,14 +588,17 @@ pub fn ColorPalette(props: ColorPaletteProps, cx: Scope<ColorPaletteEvent>) -> i
             let (row, _) = sel_cell.get();
             relative((row as f32 + 0.5) / rows as f32)
         })
-        .translate_x(px(-COLOR_SLIDER_THUMB_SIZE * 0.5))
-        .translate_y(px(-COLOR_SLIDER_THUMB_SIZE * 0.5));
+        .translate_x(move || px(-indicator_metrics().0 * 0.5))
+        .translate_y(move || px(-indicator_metrics().0 * 0.5));
 
     let grid = view()
         .test_id("color-palette-grid")
         .relative()
         .w_full()
-        .h(move || t.length(COLOR_PALETTE_HEIGHT))
+        .h(move || {
+            let max_h = f32::from(t.length(COLOR_PALETTE_HEIGHT));
+            px(palette_grid_height(grid_w.get(), total_cols, rows, max_h))
+        })
         .rounded(move || t.length(COLOR_PALETTE_RADIUS))
         .overflow_hidden()
         .on_touch({

@@ -427,6 +427,37 @@ fn capsule_channel_slider(
 ) -> impl IntoElement {
     let track_w = signal(0.0_f32);
     let track_h = signal(26.0_f32);
+    let init_pos = untracked(value_fn).clamp(0.0, 1.0);
+    let thumb_pos = signal(init_pos);
+    let thumb_spring = stored(motion::SpringChannel::settled(init_pos).with_threshold(0.001));
+    let thumb_driver = motion::FrameDriver::new();
+    let is_dragging = stored(false);
+    let val_memo = computed(move || value_fn().clamp(0.0, 1.0));
+    let first_sync = stored(true);
+    effect(move || {
+        let next = val_memo.get();
+        if first_sync.get() {
+            first_sync.replace(false);
+            return;
+        }
+        untracked(|| {
+            if is_dragging.get() || reduce_motion() {
+                thumb_driver.stop();
+                thumb_spring.with(|s| s.snap(next));
+                thumb_pos.set(next);
+            } else {
+                thumb_spring.with(|s| s.set_target(next, motion::SpringSpec::folme(0.85, 0.22)));
+                thumb_driver.start(move |dt| {
+                    let (v, moving) = thumb_spring.with(|s| {
+                        let m = s.step(dt);
+                        (s.value.clamp(0.0, 1.0), m)
+                    });
+                    thumb_pos.set(v);
+                    moving
+                });
+            }
+        });
+    });
 
     // Exact `ColorPicker.kt:1687-1690`: 6dp white ring + centered 2dp spread glow (`offset_y = 0`).
     let ring_shadow = {
@@ -477,21 +508,29 @@ fn capsule_channel_slider(
         .keep_touches(true)
         .on_responder_grant(move |ev: &ResponderEvent| {
             if !disabled.get_untracked() {
+                is_dragging.replace(false);
                 on_input(map_x(ev.location.x.0));
             }
         })
         .on_responder_move(move |ev: &ResponderEvent| {
             if !disabled.get_untracked() {
-                on_input(map_x(ev.location.x.0));
+                is_dragging.replace(true);
+                let frac = map_x(ev.location.x.0);
+                thumb_driver.stop();
+                thumb_spring.with(|s| s.snap(frac));
+                thumb_pos.set(frac);
+                on_input(frac);
             }
         })
         .on_responder_release(move |ev: &ResponderEvent| {
             if !disabled.get_untracked() {
+                is_dragging.replace(false);
                 on_commit(map_x(ev.location.x.0));
             }
         })
         .on_responder_terminate(move |_ev: &ResponderEvent| {
             if !disabled.get_untracked() {
+                is_dragging.replace(false);
                 on_commit(untracked(value_fn));
             }
         })
@@ -523,7 +562,7 @@ fn capsule_channel_slider(
                         .test_id(thumb_id)
                         .absolute()
                         .top(move || px(((track_h.get() - COLOR_SLIDER_THUMB_SIZE) * 0.5).max(0.0)))
-                        .left(move || relative(value_fn().clamp(0.0, 1.0)))
+                        .left(move || relative(thumb_pos.get().clamp(0.0, 1.0)))
                         .w(px(COLOR_SLIDER_THUMB_SIZE))
                         .h(px(COLOR_SLIDER_THUMB_SIZE))
                         .rounded(move || t.length(RADIUS_FULL))

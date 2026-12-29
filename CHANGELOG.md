@@ -2,6 +2,32 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.3.1] - 2026-12-29
+
+[English](#en-v031) · [简体中文](#zh-v031)
+
+---
+
+<a id="en-v031"></a>
+
+### 🌍 English
+
+- Aligned with upstream `compose-miuix-ui/miuix` `v0.9.5-rc07` (`fd21be9`), expanding official variable symbols from `580` to `920` with backwards-compatible aliases for the 5 renamed/removed icons.
+- Added `GlassActionBar`, animated alternate button slots (`showAlternateButtons` / `alternateNavigation` / `alternateActions`) and tuned `20dp`/`18dp` progressive blur on `TopAppBar`, plus `capsuleMaxWidth` on `NavigationBar`.
+- Aligned `NumberPicker` (`42px` default row height, reactive `itemHeight`, disabled foreground token), `ColorPalette` (proportional selection ring and compact wide height), `ColorPicker` (animated track tap), `GlassSearchOverlay` (`scrollOffset`), `BottomSheet` (rebound flick dismissal), and `Snackbar` (directional swipe exit).
+- Updated Gallery demos, bilingual documentation, and the bundled `skills/nsh-miuix` Agent Skill for `v0.9.5-rc07`, and guarded Dependabot auto-approve reviews so auto-merge always completes.
+
+---
+
+<a id="zh-v031"></a>
+
+### 🇨🇳 简体中文
+
+- 对齐上游 `compose-miuix-ui/miuix` `v0.9.5-rc07`（`fd21be9`），将内置官方可变符号图标从 `580` 扩充至 `920` 个，并为 5 个重命名/移除图标保留向后兼容别名。
+- 新增 `GlassActionBar` 悬浮操作栏，为 `TopAppBar` 补齐交替按钮槽位（`showAlternateButtons` / `alternateNavigation` / `alternateActions`）与 `20dp`/`18dp` 渐进模糊调优，并为 `NavigationBar` 新增 `capsuleMaxWidth`。
+- 对齐 `NumberPicker`（默认行高 `42px`、响应式 `itemHeight` 与禁用前景色令牌）、`ColorPalette`（等比选中环与宽屏紧凑高度）、`ColorPicker`（点击轨道平滑滑动）、`GlassSearchOverlay`（`scrollOffset`）、`BottomSheet`（回弹期间平滑关闭）与 `Snackbar`（按滑出方向退场）。
+- 同步更新 Gallery 演示、双语文档与内置 `skills/nsh-miuix` Agent 技能包至 `v0.9.5-rc07`，并加固 Dependabot 自动审批流程以确保自动合并稳定执行。
+
 ## [v0.3.0] - 2026-12-26
 
 [English](#en-v030) · [简体中文](#zh-v030)

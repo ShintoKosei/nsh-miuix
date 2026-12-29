@@ -1,5 +1,5 @@
 //! Official `compose-miuix-ui/miuix` (`miuix-icons-symbol`, Apache-2.0)
-//! variable symbol icon component and `Icons` registry (580 glyphs, continuous
+//! variable symbol icon component and `Icons` registry (920 glyphs, continuous
 //! variable weight `wght = 150..700`).
 
 use std::{cell::RefCell, collections::HashMap};
@@ -11,7 +11,7 @@ use nsh_core::{
 };
 
 thread_local! {
-    static DRAWING_CACHE: RefCell<HashMap<(usize, u16), Drawing>> = RefCell::new(HashMap::with_capacity(600));
+    static DRAWING_CACHE: RefCell<HashMap<(usize, u16), Drawing>> = RefCell::new(HashMap::with_capacity(1024));
 }
 
 pub(crate) fn cached_symbol_drawing(name: &str, wght: f32) -> Drawing {
@@ -86,7 +86,7 @@ impl IconWeight {
     }
 }
 
-/// Official `miuix-icons-symbol` icon name (accepts all 580 PascalCase symbol
+/// Official `miuix-icons-symbol` icon name (accepts all 920 PascalCase symbol
 /// names such as `"HomeScreen"`, `"Tune"`, `"Close1"`, `"Next"`, as well as
 /// backwards-compatible aliases).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -347,7 +347,7 @@ pub struct Icons;
 
 #[module]
 impl Icons {
-    /// Returns all 580 official `miuix-icons-symbol` names in alphabetical order.
+    /// Returns all 920 official `miuix-icons-symbol` names in alphabetical order.
     pub fn names() -> Vec<SharedString> {
         SYMBOLS
             .iter()

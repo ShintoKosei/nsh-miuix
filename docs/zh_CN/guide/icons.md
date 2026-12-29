@@ -1,10 +1,10 @@
 # 可变图标与排版
 
-`nsh-miuix` 在原生模块内部完整内置了 **580 枚官方 `miuix-icons-symbol` 可变字重矢量符号**，以及 **完整 4 字重简体中文 + 拉丁 `MiSans` WOFF2 字库**，确保在 Windows、Linux、macOS、iOS、Android 与 Web 六端呈现完全一致的字形与图标细节（零系统字体回退）。
+`nsh-miuix` 在原生模块内部完整内置了 **920 枚官方 `miuix-icons-symbol` 可变字重矢量符号**，以及 **完整 4 字重简体中文 + 拉丁 `MiSans` WOFF2 字库**，确保在 Windows、Linux、macOS、iOS、Android 与 Web 六端呈现完全一致的字形与图标细节（零系统字体回退）。
 
-## 580 枚官方可变字重图标（`Icon` & `Icons`）
+## 920 枚官方可变字重图标（`Icon` & `Icons`）
 
-`src/foundation/symbol_data.rs` 完整收录了官方 `compose-miuix-ui/miuix`（`miuix-icons-symbol`）全部 580 枚 PascalCase 符号的 Base91 TrueType 轮廓，并在 Rust 端直接解码为 `CanvasView` 矢量绘制指令（内置按 `(glyph, wght)` 分桶缓存）。
+`src/foundation/symbol_data.rs` 完整收录了官方 `compose-miuix-ui/miuix`（`miuix-icons-symbol`）全部 920 枚 PascalCase 符号的 Base91 TrueType 轮廓，并在 Rust 端直接解码为 `CanvasView` 矢量绘制指令（内置按 `(glyph, wght)` 分桶缓存）。
 
 - **连续可变字重（`wght`）**：支持 `150.0` 到 `700.0` 连续调节（精确到整数刻度）。
 - **语义预设（`IconWeight`）**：
@@ -27,7 +27,7 @@
 ```tsx [TSX]
 import { Icon, Icons } from "nsh-miuix";
 
-const allNames: string[] = Icons.names();        // 580 枚按字母排序的官方图标名
+const allNames: string[] = Icons.names();        // 920 枚按字母排序的官方图标名
 const category: string = Icons.category("Tune"); // "Core" | "Content" | "Layout"
 
 export function IconDemo() {
@@ -48,7 +48,7 @@ use nsh_miuix::*;
 #[component]
 pub fn IconDemo() -> impl IntoElement {
     let names = Icons::names();
-    let _count = names.len(); // 580
+    let _count = names.len(); // 920
 
     view()
         .flex_row()
