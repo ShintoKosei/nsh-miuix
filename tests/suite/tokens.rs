@@ -86,7 +86,9 @@ fn default_theme_json_is_current_and_uses_rgba_for_alpha() {
     assert!(parsed["cssVars"]["dark"].get("primary").is_some());
     assert!(parsed["cssVars"]["dark"].get("surface").is_some());
     assert!(
-        parsed["cssVars"]["light"].get("button-primary-bg").is_none(),
+        parsed["cssVars"]["light"]
+            .get("button-primary-bg")
+            .is_none(),
         "themes/default.json must not shadow Tier-3 component tokens"
     );
     assert!(
@@ -293,9 +295,11 @@ fn RootProjectionApp() -> impl IntoElement {
                     .child(
                         nsh_base::button()
                             .on_press(move |_: &_| monet.update(|v| *v = !*v))
-                            .child(text(move || {
-                                if monet.get() { "Monet On" } else { "Monet Off" }
-                            })),
+                            .child(text(
+                                move || {
+                                    if monet.get() { "Monet On" } else { "Monet Off" }
+                                },
+                            )),
                     )
                     .child(
                         nsh_base::button()

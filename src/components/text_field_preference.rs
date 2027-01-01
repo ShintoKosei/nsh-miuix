@@ -171,13 +171,16 @@ pub fn TextFieldPreference(
         .px(pad_x)
         .py(move || t.length(PREFERENCE_PADDING_Y))
         .bg(move || t.color(PREFERENCE_BACKGROUND))
-        .child(view().flex_shrink_0().child(props.start_action.place(|s| s)))
         .child(
             view()
-                .flex_1()
-                .min_w(px(0.0))
-                .child(preference_text_column(props.title, props.summary, disabled)),
+                .flex_shrink_0()
+                .child(props.start_action.place(|s| s)),
         )
+        .child(view().flex_1().min_w(px(0.0)).child(preference_text_column(
+            props.title,
+            props.summary,
+            disabled,
+        )))
         .child(
             view()
                 .flex_1()

@@ -244,7 +244,8 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             .test_id("dialog-panel")
             .on_layout(move |frame: &Bounds<Points>| {
                 if !large_at_open && frame.size.height.0 > 1.0 {
-                    away_y.set(frame.size.height.0 + 12.0 + safe_area().bottom.0 + kb_lift() + 16.0);
+                    away_y
+                        .set(frame.size.height.0 + 12.0 + safe_area().bottom.0 + kb_lift() + 16.0);
                 }
             })
             .w_full()
