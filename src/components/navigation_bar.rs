@@ -844,7 +844,10 @@ pub fn NavigationBarItem(
                         cx.emit(NavigationBarItemEvent::Press);
                     })
                     .relative()
-                    .w_full()
+                    .style_when(
+                        move || !is_floating() || is_floating_glass(),
+                        |s| s.w_full(),
+                    )
                     .h(move || if is_floating() { px(48.0) } else { px(64.0) })
                     .px(move || {
                         if is_floating() && !is_floating_glass() {

@@ -450,7 +450,7 @@ fn toaster_stacks_multiple_toasts_and_icon_library_has_920_official_symbols() {
         "expected 920 official miuix-icons-symbol glyphs, got {}",
         names.len()
     );
-    assert!(names.iter().any(|n| n.as_ref() == "HomeScreen"));
+    assert!(names.iter().any(|n| n.as_ref() == "HomeFill"));
     assert!(names.iter().any(|n| n.as_ref() == "Tune"));
     assert!(names.iter().any(|n| n.as_ref() == "CallOutMenu"));
 

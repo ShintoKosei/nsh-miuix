@@ -1,9 +1,9 @@
 # 快速开始
 
-`nsh-miuix` 将小米 HyperOS 4 / Miuix 设计语言 1:1 引入 **[Native Shell (NSH) 0.11](https://nsh.dev)**。全部组件均由纯安全 Rust（`unsafe_code = "forbid"`）一次性编写，并通过 `#[native_module("nsh-miuix")]` 同时暴露给 **TSX** 与 **纯 Rust** 应用。
+`nsh-miuix` 将小米 HyperOS 4 / Miuix 设计语言 1:1 引入 **[Native Shell (NSH) 0.12](https://nsh.dev)**。全部组件均由纯安全 Rust（`unsafe_code = "forbid"`）一次性编写，并通过 `#[native_module("nsh-miuix")]` 同时暴露给 **TSX** 与 **纯 Rust** 应用。
 
 - **支持平台**：**Windows**（Win32 / Direct2D）· **Linux**（GTK 4）· **macOS**（AppKit `arm64` & `x86_64`）· **iOS**（`arm64`）· **Android**（`arm64-v8a` / `armeabi-v7a` / `x86_64`）· **Web**（`wasm32` 静态站点）
-- **工具链基线**：Rust `1.97+`，`nsh 0.11.1+`
+- **工具链基线**：Rust `1.97+`，`nsh 0.12.0+`
 
 ## 1. 安装 Native Shell CLI
 
@@ -23,7 +23,7 @@ irm https://nsh.dev/install.ps1 | iex
 
 ```sh
 nsh --version
-# nsh 0.11.1+
+# nsh 0.12.0+
 ```
 
 ## 2. 将 `nsh-miuix` 添加到应用
@@ -43,9 +43,9 @@ nsh add --path ../nsh-miuix
 
 ```toml [纯 Rust 应用 (Cargo.toml)]
 [dependencies]
-nsh-core = "0.11.1"
-nsh-base = { version = "0.11.1", default-features = false }
-nsh-miuix = "0.3"
+nsh-core = "0.12.0"
+nsh-base = { version = "0.12.0", default-features = false }
+nsh-miuix = "0.4"
 # 或使用 Git 源：
 # nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
 ```
@@ -54,7 +54,7 @@ nsh-miuix = "0.3"
 
 ### 配置 `nsh.json` 与 `tsconfig.json`
 
-在应用的 `nsh.json` 中挂载 `themes/default.json`，让 Tailwind 工具类（`bg-background`、`text-foreground`、`border-border`）自动解析为一致的 Miuix 亮/暗语义色板：
+根 `<ThemeScope surface>` 会自动将 Miuix 语义令牌同步到 NSH 全局令牌（`set_tokens`），因此 Tailwind 工具类（`bg-background`、`text-foreground`、`border-border`）无需额外 `theme.json` 即可解析为一致的 Miuix 亮/暗语义色板。如需静态 `theme.json` 覆盖，可将 `themes/default.json` 复制到应用仓库并在 `nsh.json` 中设置 `"theme": "./theme.json"`：
 
 ::: code-group
 
@@ -64,9 +64,8 @@ nsh-miuix = "0.3"
   "id": "com.example.miuixapp",
   "version": "0.1.0",
   "icon": "./assets/icon.png",
-  "theme": "./node_modules/nsh-miuix/themes/default.json",
   "dependencies": {
-    "nsh-miuix": "0.3"
+    "nsh-miuix": "0.4"
   }
 }
 ```

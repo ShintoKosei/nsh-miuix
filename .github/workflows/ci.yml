@@ -195,23 +195,12 @@ jobs:
             echo "Using pre-installed clang/lld/libclang: $(clang --version | head -n 1) ($(echo "$LIBCLANG_SO" | head -n 1))"
           fi
 
-      - name: Setup darwinkit Toolchain
+      - name: Setup Apple Cross-Compile Toolchain (MacOSX.sdk)
         if: matrix.cross_macos
-        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.2.6
+        uses: ShintoKosei/apple-cross-action/actions/setup@v3.0.1
         with:
-          install_xtool: "false"
-          install_rcodesign: "false"
-          install_packaging_tools: "false"
-          install_llvm: "true"
-
-      - name: Setup Apple MacOSX.sdk
-        if: matrix.cross_macos
-        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.2.6
-        with:
-          platform: macos
-          sdk_mode: apple-clt
-          accept_apple_clt_license: "true"
-          macos_deployment_target: "14.0"
+          accept-apple-sdk-license: "true"
+          deployment-target: "14.0"
 
       - name: Install Rust stable
         if: "!matrix.cross_macos"
@@ -239,15 +228,6 @@ jobs:
         run: |
           cargo check --all-targets --target aarch64-apple-darwin
           cargo check --all-targets --target x86_64-apple-darwin
-
-      - name: Clean up temporary Apple SDK & darwinkit tools
-        if: always() && matrix.cross_macos
-        shell: bash
-        run: |
-          rm -rf -- \
-            "$RUNNER_TEMP/ios-on-linux-sdks" \
-            "$RUNNER_TEMP/ios-on-linux-cross-bin" \
-            "$RUNNER_TEMP/darwinkit-tools"
 
   gallery-ui-tests:
     name: Gallery TSX Check & Headless UI Tests

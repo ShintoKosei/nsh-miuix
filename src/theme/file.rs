@@ -72,7 +72,7 @@ fn color_css(expr: &ColorExpr, dark: bool, cx: &Cx<'_>) -> String {
 
 fn uses_unsupported_nsh_calc(expr: &NumExpr) -> bool {
     match expr {
-        // `nsh-base 0.10.0+` (verified on `0.11.1`) natively supports `min()`/`max()`/`clamp()` and
+        // `nsh-base 0.10.0+` (verified on `0.12.0`) natively supports `min()`/`max()`/`clamp()` and
         // parses `font-weight-*` as numeric tokens, while still reserving other `font-*` keys (such
         // as `font-size`) as font-family tokens so `calc(var(--font-size) ...)` must still be
         // evaluated statically.
@@ -176,9 +176,15 @@ fn is_color(decl: &TokenDecl) -> bool {
     matches!(decl.default, DeclDefault::Color(_))
 }
 
-/// Generates `themes/default.json` in NSH's `cssVars` format from [`registry()`].
+/// Tier-1 seed and Tier-2 semantic tokens declared by `nsh-miuix`.
+/// Used for `themes/default.json` so copied theme files do not shadow Tier-3 component defaults.
+pub(crate) fn semantic_registry() -> Vec<TokenDecl> {
+    [super::seeds::TOKENS, super::semantic::TOKENS].concat()
+}
+
+/// Generates `themes/default.json` in NSH's `cssVars` format from [`semantic_registry()`].
 pub fn default_theme_json() -> String {
-    let decls = registry();
+    let decls = semantic_registry();
     let mut out = String::from("{\n  \"name\": \"nsh-miuix default\",\n  \"cssVars\": {\n");
     let section = |out: &mut String, name: &str, entries: Vec<(&str, String)>, last: bool| {
         let _ = writeln!(out, "    \"{name}\": {{");

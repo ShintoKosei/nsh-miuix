@@ -2,7 +2,7 @@
 
 Full-row interactive Miuix settings components designed to live inside grouped `Card` containers with `16px` radius clipping and unified press feedback.
 
-Includes: `BasicComponent`, `ArrowPreference`, `SwitchPreference`, `CheckboxPreference`, `RadioButtonPreference`, `SliderPreference`.
+Includes: `BasicComponent`, `ArrowPreference`, `SwitchPreference`, `CheckboxPreference`, `RadioButtonPreference`, `SliderPreference`, `TextFieldPreference`.
 
 ## Usage Example
 
@@ -123,3 +123,4 @@ pub fn PreferencesDemo() -> impl IntoElement {
 | `CheckboxPreference` | `title`, `summary`, `checked`, `startAction`, `disabled`, `accessibilityLabel` | `onChange({ checked })` |
 | `RadioButtonPreference` | `title`, `summary`, `selected`, `startAction`, `disabled`, `accessibilityLabel` | `onSelect` |
 | `SliderPreference` | `title`, `summary`, `valueText`, `value`, `defaultValue`, `min`, `max`, `step`, `steps`, `keyPoints`, `showKeyPoints`, `magnetThreshold`, `disabled`, `startAction`, `accessibilityLabel` | `onChange({ value })`, `onChangeEnd({ value })` |
+| `TextFieldPreference` | `title`, `summary`, `value`, `defaultValue`, `placeholder`, `disabled`, `maxLength`, `masked`, `startAction`, `endAction`, `insideMargin` | `onChange({ value })`, `onSubmit({ value })` |

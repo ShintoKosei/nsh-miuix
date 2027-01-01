@@ -52,6 +52,12 @@ tokens! {
     SCROLLBAR_THUMB_RADIUS: Length = "scrollbar-thumb-radius" => |t| t.length(SCROLLBAR_WIDTH) * 0.5,
 }
 
+/// Marker context provided inside modal/overlay surfaces (`Dialog`, `BottomSheet`,
+/// `GlassPopup`, `DropdownMenu`) so nested [`ScrollArea`] views do not inherit
+/// page-level [`ScaffoldContentContext`] chrome insets.
+#[derive(Clone, Copy)]
+pub(crate) struct ModalSurfaceContext;
+
 /// Inherited toggle provided by [`crate::ThemeScope`] controlling boundary haptic feedback
 /// on descendant [`ScrollArea`] views (`ScrollEndHaptic.kt`).
 #[derive(Clone, Copy)]
@@ -202,11 +208,17 @@ pub struct ScrollAreaProps {
     /// Optional reset key: whenever this string changes, the scroll position resets to `(0, 0)`.
     pub reset_key: Prop<Option<SharedString>>,
     /// Extra top content inset in points (e.g. to clear an overlaid translucent `TopAppBar`).
-    #[prop(default)]
-    pub top_inset: Prop<f32>,
+    /// When omitted (`None`), page-level scroll areas inside `Scaffold` automatically clear an
+    /// overlaid `TopAppBar` or `ScrollSync` header.
+    pub top_inset: Prop<Option<f32>>,
     /// Extra bottom content inset in points (e.g. to clear a floating `GlassNavigationBar`).
-    #[prop(default)]
-    pub bottom_inset: Prop<f32>,
+    /// When omitted (`None`), page-level scroll areas inside `Scaffold` automatically clear the
+    /// bottom navigation bar and safe area without double-counting.
+    pub bottom_inset: Prop<Option<f32>>,
+    /// Enables automatic page-level chrome insets inside `Scaffold` when `top_inset` / `bottom_inset`
+    /// are not explicitly provided (`true` by default).
+    #[prop(default = true)]
+    pub auto_insets: Prop<bool>,
     /// Enables native pull-to-refresh gesture on vertical scroll views.
     #[prop(default)]
     pub pull_to_refresh: Prop<bool>,
@@ -478,6 +490,9 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
     let body_inset_ref = element_ref();
     let header_sync = use_context::<ScrollHeaderContext>();
     let scaffold_ctx = use_context::<ScaffoldContentContext>();
+    let in_modal = use_context::<ModalSurfaceContext>().is_some();
+    let auto_insets = props.auto_insets;
+    let is_page_level = move || !in_modal && scaffold_ctx.is_some() && auto_insets.get();
     let haptic_ctx = use_context::<ScrollEndHapticContext>();
     let gesture_ctx = use_context::<GestureScrollContext>();
     let emit_scroll = props.emit_scroll;
@@ -561,10 +576,10 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
             }
         }
     };
-    // Only page-level ScrollAreas inside `ScrollSync` clear the floating glass sidebar;
-    // nested modal ScrollAreas inside Dialog/BottomSheet/Popups stay full-width (`0px`).
+    // Page-level ScrollAreas inside `Scaffold` (with `auto_insets`) or `ScrollSync` clear
+    // the floating glass sidebar; nested modal ScrollAreas inside Dialog/BottomSheet/Popups stay full-width (`0px`).
     let start_inset = move || {
-        if header_sync.is_some() {
+        if is_page_level() || (!in_modal && header_sync.is_some()) {
             scaffold_ctx.map_or(0.0, |c| c.overlay_start.get())
         } else {
             0.0
@@ -614,20 +629,39 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
     let top_inset = props.top_inset;
     let bottom_inset = props.bottom_inset;
     let eff_top_inset = computed(move || {
-        let base = top_inset.get().max(0.0);
-        if base > 0.0 {
-            base + safe_area().top.0
+        if let Some(v) = top_inset.get() {
+            if v > 0.0 { v + safe_area().top.0 } else { 0.0 }
+        } else if is_page_level() {
+            scaffold_ctx.map_or(0.0, |sc| {
+                if sc.overlay_top_bar.get() || header_sync.is_some() {
+                    sc.top_bar_height.get()
+                } else {
+                    0.0
+                }
+            })
         } else {
             0.0
         }
     });
     let eff_bottom_inset = computed(move || {
-        let base = bottom_inset.get().max(0.0);
         let has_docked_bottom = scaffold_ctx.is_some_and(|c| c.docked_bottom_bar.get());
-        if !has_docked_bottom {
-            base + safe_area().bottom.0
+        if let Some(v) = bottom_inset.get() {
+            if !has_docked_bottom {
+                v.max(0.0) + safe_area().bottom.0
+            } else {
+                v.max(0.0)
+            }
+        } else if is_page_level() {
+            if !has_docked_bottom {
+                let bc = scaffold_ctx.map_or(0.0, |sc| sc.bar_clearance.get());
+                bc.max(safe_area().bottom.0)
+            } else {
+                0.0
+            }
+        } else if !has_docked_bottom {
+            safe_area().bottom.0
         } else {
-            base
+            0.0
         }
     });
     let enable_ptr = props.pull_to_refresh.get_untracked();
@@ -939,7 +973,8 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                     .flex_col()
                     .pl(move || {
                         let s = start_inset();
-                        let ls = if header_sync.is_some() && s <= 0.5 {
+                        let apply_safe_x = is_page_level() || (!in_modal && header_sync.is_some());
+                        let ls = if apply_safe_x && s <= 0.5 {
                             safe_area().left.0
                         } else {
                             0.0
@@ -947,7 +982,8 @@ pub fn ScrollArea(props: ScrollAreaProps, cx: Scope<ScrollAreaEvent>) -> impl In
                         px(s + ls)
                     })
                     .pr(move || {
-                        if header_sync.is_some() {
+                        let apply_safe_x = is_page_level() || (!in_modal && header_sync.is_some());
+                        if apply_safe_x {
                             safe_area().right
                         } else {
                             px(0.0)

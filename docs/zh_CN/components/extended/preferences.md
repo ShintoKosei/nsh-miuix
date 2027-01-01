@@ -2,7 +2,7 @@
 
 专为分组 `Card`（`16px` 圆角裁剪）打造的整行可交互 Miuix 设置项组件，提供统一的按压高亮反馈与完整无障碍热区。
 
-包含组件：`BasicComponent`、`ArrowPreference`、`SwitchPreference`、`CheckboxPreference`、`RadioButtonPreference`、`SliderPreference`。
+包含组件：`BasicComponent`、`ArrowPreference`、`SwitchPreference`、`CheckboxPreference`、`RadioButtonPreference`、`SliderPreference`、`TextFieldPreference`。
 
 ## 使用示例
 
@@ -123,3 +123,4 @@ pub fn PreferencesDemo() -> impl IntoElement {
 | `CheckboxPreference` | `title`、`summary`、`checked`、`startAction`、`disabled`、`accessibilityLabel` | `onChange({ checked })` |
 | `RadioButtonPreference` | `title`、`summary`、`selected`、`startAction`、`disabled`、`accessibilityLabel` | `onSelect` |
 | `SliderPreference` | `title`、`summary`、`valueText`、`value`、`defaultValue`、`min`、`max`、`step`、`steps`、`keyPoints`、`showKeyPoints`、`magnetThreshold`、`disabled`、`startAction`、`accessibilityLabel` | `onChange({ value })`、`onChangeEnd({ value })` |
+| `TextFieldPreference` | `title`、`summary`、`value`、`defaultValue`、`placeholder`、`disabled`、`maxLength`、`masked`、`startAction`、`endAction`、`insideMargin` | `onChange({ value })`、`onSubmit({ value })` |

@@ -183,6 +183,10 @@ pub use crate::{
             MiuixTextWeight, miuix_text,
         },
         text_field::{TextField, TextFieldElement, TextFieldEvent, TextFieldProps, text_field},
+        text_field_preference::{
+            TextFieldPreference, TextFieldPreferenceElement, TextFieldPreferenceEvent,
+            TextFieldPreferenceProps, text_field_preference,
+        },
         tooltip::{
             RichTooltip, RichTooltipElement, RichTooltipEvent, RichTooltipProps, Tooltip,
             TooltipElement, TooltipEvent, TooltipProps, rich_tooltip, tooltip,
@@ -270,6 +274,7 @@ fn module(r: &mut Registry) {
     r.register::<TabRow>();
     r.register::<TextButton>();
     r.register::<TextField>();
+    r.register::<TextFieldPreference>();
     r.register::<ThemeScope>();
     r.register::<Toaster>();
     r.register::<Tooltip>();

@@ -45,5 +45,6 @@ pub mod switch_preference;
 pub mod tab_row;
 pub mod text;
 pub mod text_field;
+pub mod text_field_preference;
 pub mod tooltip;
 pub mod top_app_bar;

@@ -140,7 +140,7 @@ pub fn GlassShellDemo() -> impl IntoElement {
 
 ### `GlassActionBar`
 
-Centered floating frosted action capsule (`compose-miuix-ui/miuix` `v0.9.5-rc07`) with `Presence`-managed fade, vertical slide, and element-own blur transitions.
+Centered floating frosted action capsule (`compose-miuix-ui/miuix` `v0.9.5-rc08`) with `Presence`-managed fade, vertical slide, and element-own blur transitions.
 
 | Prop | Type | Default | Description |
 | :--- | :--- | :--- | :--- |

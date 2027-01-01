@@ -8,7 +8,7 @@ use nsh_engine::{ColorScheme, EngineConfig, Environment};
 use nsh_miuix::{
     SelectItem, SelectValue, arrow_preference, basic_component, card, checkbox_preference,
     dropdown_preference, horizontal_divider, radio_button_preference, slider_preference,
-    small_title, surface, switch_preference,
+    small_title, surface, switch_preference, text_field_preference,
 };
 
 fn start<C: Component<Props = ()>>() -> crate::TestApp {
@@ -37,6 +37,8 @@ fn PreferencesHarness() -> impl IntoElement {
     let radio_choice = signal(SharedString::from("light"));
     let theme_preset = signal(Some(SharedString::from("blue")));
     let radius_val = signal(16.0_f64);
+    let device_name = signal(SharedString::from("Xiaomi 15"));
+    let submitted_name = signal(SharedString::default());
 
     let items = vec![
         SelectItem::new("blue", "HyperOS Blue"),
@@ -121,11 +123,21 @@ fn PreferencesHarness() -> impl IntoElement {
                         .max(24.0)
                         .step(2.0)
                         .on_change(move |v: &f64| radius_val.set(*v)),
+                )
+                .child(horizontal_divider().inset(16.0))
+                .child(
+                    text_field_preference()
+                        .title("Device Name")
+                        .placeholder(Some(SharedString::from("Enter name")))
+                        .value(move || Some(device_name.get()))
+                        .max_length(Some(16))
+                        .on_change(move |v: &SharedString| device_name.set(v.clone()))
+                        .on_submit(move |v: &SharedString| submitted_name.set(v.clone())),
                 ),
         )
         .child(text(move || {
             format!(
-                "basic:{} arrow:{} wifi:{} lsw:{} sync:{} lcb:{} rad:{} preset:{} r:{}",
+                "basic:{} arrow:{} wifi:{} lsw:{} sync:{} lcb:{} rad:{} preset:{} r:{} dev:{} sub:{}",
                 basic_hits.get(),
                 arrow_hits.get(),
                 wifi.get(),
@@ -135,6 +147,8 @@ fn PreferencesHarness() -> impl IntoElement {
                 radio_choice.get(),
                 theme_preset.get().unwrap_or_default(),
                 radius_val.get().round() as i64,
+                device_name.get(),
+                submitted_name.get(),
             )
         }))
 }
@@ -167,4 +181,13 @@ fn dropdown_preference_selects_option_and_dark_theme_renders() {
     .unwrap();
     assert!(app.shows("Preferences"));
     assert!(app.shows("Mi Orange"));
+}
+
+#[test]
+fn text_field_preference_edits_and_clamps_max_length() {
+    let mut app = start::<PreferencesHarness>();
+    assert!(app.shows("Device Name"));
+    app.type_text("id:text-field-pref-input", "0123456789ABCDEF_OVERFLOW")
+        .unwrap();
+    app.wait_for("text:/dev:Xiaomi 150123456/").unwrap();
 }

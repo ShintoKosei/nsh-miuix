@@ -183,6 +183,7 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             .interpolate(&[0.0, 1.0], &[1.0, 0.0]);
         let effective_dim = dim_alpha.mul(&drag_dim_factor);
         let bottom_ime_inset = move || safe_area().bottom.0.max(keyboard_height().0);
+        provide_context(crate::components::scroll_area::ModalSurfaceContext);
         let handle_sx = animated_value(1.0);
         let handle_sy = animated_value(1.0);
 
@@ -385,6 +386,8 @@ pub fn BottomSheet(props: BottomSheetProps, cx: Scope<BottomSheetEvent>) -> impl
             });
 
         base_dialog()
+            .status_bar_translucent(true)
+            .close_on_escape(false)
             .animation(ModalAnimation::None)
             .optional_label(move || a11y_label.get().or_else(|| title.get()))
             .on_cancel(move || {

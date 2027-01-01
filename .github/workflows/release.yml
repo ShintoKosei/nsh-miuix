@@ -349,21 +349,11 @@ jobs:
             echo "Using pre-installed clang/lld/libclang/PIL: $(clang --version | head -n 1) ($(echo "$LIBCLANG_SO" | head -n 1))"
           fi
 
-      - name: Setup darwinkit Toolchain
-        uses: ios-linux/darwinkit/actions/setup-toolchain@v1.2.6
+      - name: Setup Apple Cross-Compile Toolchain (MacOSX.sdk)
+        uses: ShintoKosei/apple-cross-action/actions/setup@v3.0.1
         with:
-          install_xtool: "false"
-          install_rcodesign: "true"
-          install_packaging_tools: "true"
-          install_llvm: "true"
-
-      - name: Setup Apple MacOSX.sdk
-        uses: ios-linux/darwinkit/actions/setup-apple-sdk@v1.2.6
-        with:
-          platform: macos
-          sdk_mode: apple-clt
-          accept_apple_clt_license: "true"
-          macos_deployment_target: "14.0"
+          accept-apple-sdk-license: "true"
+          deployment-target: "14.0"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -409,31 +399,37 @@ jobs:
             echo "entitlements=" >> "$GITHUB_OUTPUT"
           fi
 
+          mkdir -p dist
+
       - name: Sign macOS App & Build UDIF DMG
         id: package-macos
-        uses: ios-linux/darwinkit/actions/package-macos@v1.2.6
+        uses: ShintoKosei/apple-cross-action/actions/package@v3.0.1
         with:
-          app_name: NSH Miuix Gallery
-          volume_name: NSH Miuix Gallery
-          bundle_id: dev.nshmiuix.gallery
+          app-name: NSH Miuix Gallery
+          bundle-id: dev.nshmiuix.gallery
           version: ${{ needs.meta.outputs.version }}
-          min_macos: "14.0"
-          app_bundle: ${{ steps.build_app.outputs.app_bundle }}
-          entitlements: ${{ steps.build_app.outputs.entitlements }}
-          out_dir: build-macos
-          sign_mode: adhoc
-          make_dmg: "true"
-          make_pkg: "false"
+          min-macos-version: "14.0"
+          app-bundle: ${{ steps.build_app.outputs.app_bundle }}
+          entitlements-path: ${{ steps.build_app.outputs.entitlements }}
+          output-dir: build-macos
+          dmg-out: dist/nsh-miuix-${{ needs.meta.outputs.tag }}-macos-${{ matrix.pkg_arch }}.dmg
+          codesign-identity: adhoc
+          build-dmg: "true"
+          build-pkg: "false"
+          strip-symbols: "false"
 
       - name: Stage & Verify macOS DMG
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
           DMG_OUT="dist/nsh-miuix-${RELEASE_TAG}-macos-${PKG_ARCH}.dmg"
-          mv "build-macos/NSH Miuix Gallery.dmg" "$DMG_OUT"
+          test -s "$DMG_OUT"
+          APP_PATH="${{ steps.package-macos.outputs.app-path }}"
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            APP_PATH="build-macos/NSH Miuix Gallery.app"
+          fi
           python3 scripts/macos_linux_tools.py verify-release \
-            --app "build-macos/NSH Miuix Gallery.app" \
+            --app "$APP_PATH" \
             --dmg "$DMG_OUT" \
             --arch "$NSH_ARCH" \
             --min-os 14.0
@@ -450,9 +446,6 @@ jobs:
         shell: bash
         run: |
           rm -rf -- \
-            "$RUNNER_TEMP/ios-on-linux-sdks" \
-            "$RUNNER_TEMP/ios-on-linux-cross-bin" \
-            "$RUNNER_TEMP/darwinkit-tools" \
             "$RUNNER_TEMP/macos-shims" \
             build-macos
 

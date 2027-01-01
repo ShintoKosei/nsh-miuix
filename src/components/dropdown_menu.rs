@@ -166,6 +166,7 @@ pub fn DropdownMenu(props: DropdownMenuProps, cx: Scope<DropdownMenuEvent>) -> i
         cfg,
         move |reason| set_menu_open(false, reason),
         move || {
+            provide_context(crate::components::scroll_area::ModalSurfaceContext);
             provide_context(CascadingMenuContext { active_sub });
             let menu_scroll_ref = element_ref();
             view()

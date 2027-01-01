@@ -7,7 +7,7 @@ for both TSX and Rust apps.
 ## nsh-miuix Animation Migration Protocol (Supreme Rule)
 
 You are responsible for migrating Compose Miuix (`.reference/miuix`) animations and
-interactions 1:1 to Native Shell Rust (`nsh-core 0.11.1`).
+interactions 1:1 to Native Shell Rust (`nsh-core 0.12.0`).
 
 ### Core Principles
 - **Compose Miuix (`.reference/miuix`) is the sole reference standard** for visual and interaction behavior.
@@ -28,7 +28,7 @@ Before modifying any code, read the upstream Compose `.kt` source and produce a 
 - Enter / Exit symmetry
 
 ### Phase 2: API Mapping
-Verify against the locked `nsh-core 0.11.1` source and `src/foundation/motion.rs`:
+Verify against the locked `nsh-core 0.12.0` source and `src/foundation/motion.rs`:
 - Reuse first: `AnimatedValue`, `Spring`, `Timing`, `Presence`, `LayoutTransition`, `.follow()`, `Sink`.
 - Never invent nonexistent APIs. For native styles lacking a direct `AnimatedValue::bind_*` shortcut (such as element-own Direct2D `Styled::blur(px(r))` or dynamic clip bounds/dimensions), use a lightweight frame-sampled driver active ONLY during the `200ms–350ms` transition window (auto-stopping and removing the filter at rest for 0 idle overhead). Never fall back to `backdrop_blur` top-layer veil ghosting.
 
@@ -82,7 +82,7 @@ Report briefly and accurately:
 6. **Keep `themes/default.json` generated.** Regenerate via
    `NSH_MIUIX_WRITE=1 cargo test --test integration tokens` whenever tokens change.
 
-## Verified NSH 0.11.1 Toolchain & API Rules
+## Verified NSH 0.12.0 Toolchain & API Rules
 
 1. **`nsh-base` with `default-features = false`**: All core UI primitives
    (`Button`, `Input`, `Switch`, `Checkbox`, `Radio`, `RadioGroup`, `Tabs`,
@@ -94,7 +94,7 @@ Report briefly and accurately:
    (do NOT enable `features = ["bundle"]` for pure Rust `Headless` tests;
    `bundle` pulls in `rolldown` and hits an upstream `rolldown_resolver` /
    `oxc_resolver` MSRV conflict under `rust-version = "1.97"`).
-3. **`Headless::set_environment` signature**: In `nsh-testing 0.11.1`, call
+3. **`Headless::set_environment` signature**: In `nsh-testing 0.12.0`, call
    `app.set_environment("step description", |env| { ... })` (2 arguments: step
    label `&str` + mutating closure).
 4. **TSX `Signal` & `<Input>` bindings**: In NSH TSX, read a signal by calling
@@ -119,7 +119,7 @@ Report briefly and accurately:
    has no `.disabled(...)` method; propagate group-level `disabled` to each
    child `nsh_base::radio()` through component context.
 10. **Never place a component's own `Slot` directly as a child of a nested
-    `#[component]`**: In `nsh-core 0.11.1`, when a component places its own
+    `#[component]`**: In `nsh-core 0.12.0`, when a component places its own
     `Prop<Option<Slot>>` (`props.start_action.place(...)`) as a **direct**
     `.child(...)` of a nested component (e.g. `base_button()`), `nsh-core`
     partitions slot nodes among the nested component's children and attempts to
@@ -127,11 +127,11 @@ Report briefly and accurately:
     `warn js the component has no slot 'startAction'`. Always wrap the row
     contents in a plain `view().child(props.start_action.place(...))` before
     passing it to `.child(...)` of `base_button()` / `base_switch()` / etc.
-11. **Split `#[native_module]` registrations (`nsh-macros 0.11.1`)**: Write each
+11. **Split `#[native_module]` registrations (`nsh-macros 0.12.0`)**: Write each
     `r.assets(...)`, `r.register::<T>()`, and `r.module::<M>()` as an
-    independent semicolon statement in `src/lib.rs` so `nsh-macros 0.11.1`
+    independent semicolon statement in `src/lib.rs` so `nsh-macros 0.12.0`
     (`__nsh_native_module_split`) can split compilation cleanly.
-12. **Verified NSH 0.11.1 Motion, `Spring`, `Presence` & `LayoutTransition` APIs**:
+12. **Verified NSH 0.12.0 Motion, `Spring`, `Presence` & `LayoutTransition` APIs**:
     - **State transitions (`Styled`)**: `.transition_all()` /
       `.transition_colors()` / `.transition_transform()` paired with
       `.duration(move || if reduce_motion() { 0.0_f32 } else { ms })` and
@@ -162,7 +162,7 @@ Report briefly and accurately:
       `FontWeight` (not a closure); switch weight reactively via
       `.font_weight(FontWeight::NORMAL).style_when(cond, move |s| s.font_weight(bold(t)))`.
     - **NEVER put `pointer_events(PointerEvents::None)` inside `.style_when(...)`**:
-      In `nsh-core 0.11.1`, `style_when` sets CSS `class_props.pointer_events`, which
+      In `nsh-core 0.12.0`, `style_when` sets CSS `class_props.pointer_events`, which
       cascades `node.class_pointer = PointerEvents::None` onto reusable child subtrees
       (such as TSX `props.children` inside `TabPane`/`Presence`). If the wrapper unmounts
       on the same tick that the condition clears, `class_pointer` remains permanently
@@ -177,7 +177,7 @@ Report briefly and accurately:
       `nsh package --target macos` no longer writes an ad-hoc signature unless
       `--sign` is explicitly passed; pass `--sign -` on native macOS hosts, while
       Linux-hosted `release.yml` cross-builds omit `--sign` and apply ad-hoc
-      signing via `rcodesign` in `ios-linux/darwinkit` (`@v1.2.6`).
+      signing via `rcodesign` in `ShintoKosei/apple-cross-action` (`@v3.0.1`).
     - **`nsh-base 0.10.0` theme `calc()` & `font-*` parsing (`#5167`, `#5169`)**:
       Numeric tokens natively support `min()`/`max()`/`clamp()` and parse
       `font-weight-*` as numbers, while other `font-*` keys (such as `font-size`)
@@ -185,7 +185,7 @@ Report briefly and accurately:
 14. **NSH 0.11 Toolchain, Packaging & Input Rules**:
     - **Exact lockstep `nsh-*` versions (`#6723`)**: All `nsh-*` crates
       (`nsh-core`, `nsh-base`, `nsh-engine`, `nsh-testing`, `nsh-macros`) must
-      pin matching lockstep versions (e.g., `0.11.1`) across `Cargo.toml`
+      pin matching lockstep versions (e.g., `0.12.0`) across `Cargo.toml`
       dependencies, dev-dependencies, and the installed `nsh` CLI.
     - **`release.yml` Android default `targetSdk 36` (`#6854`)**: From `nsh 0.11.0`,
       `nsh package --target android` defaults to `targetSdk 36`; keep
@@ -198,9 +198,15 @@ Report briefly and accurately:
     - **CI & Release runner topology (`ubuntu-24.04` macOS cross-compilation)**:
       CI macOS checks (`ci.yml`) and Release macOS `aarch64` / `x86_64` signed
       UDIF `.dmg` builds (`release.yml`) now cross-compile on `ubuntu-24.04` via
-      `ios-linux/darwinkit` (`@v1.2.6`), Apple CLT `MacOSX.sdk` (`14.0`), and
+      `ShintoKosei/apple-cross-action` (`@v3.0.1`), Apple CLT `MacOSX.sdk` (`14.0`), and
       `rcodesign`; `ios` remains the sole `macos-latest` job (`iPhoneOS.sdk` /
       `xcrun actool` `Assets.car` requirement).
+
+15. **NSH 0.12 Rules**:
+    - **iOS opaque RGB app icon (`#8985`)**: iOS app icon assets must be opaque RGB (no alpha channel).
+    - **TypeScript 7.1.2 in `nsh check` (`#8765`)**: `nsh check` runs with TypeScript 7.1.2.
+    - **Forwarded slot `onOpenChange` (`#8968`)**: Forwarded slots properly propagate `onOpenChange`.
+    - **Tooltips require pointer move (`#8615`)**: Tooltips trigger only after a pointer move event.
 
 ## Verification Commands
 

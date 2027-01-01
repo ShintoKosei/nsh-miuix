@@ -1,6 +1,6 @@
 # Multi-Platform Packaging
 
-Because `nsh-miuix` compiles into a single safe Rust `nshm` native module on **Native Shell (NSH) 0.11**, one codebase packages cleanly for all six official desktop, mobile, and web targets—plus community HarmonyOS builds.
+Because `nsh-miuix` compiles into a single safe Rust `nshm` native module on **Native Shell (NSH) 0.12**, one codebase packages cleanly for all six official desktop, mobile, and web targets—plus community HarmonyOS builds.
 
 ## Supported Targets & Release Artifacts (22 Assets)
 
@@ -82,4 +82,4 @@ nsh package --target web -o out-web
 
 ## HarmonyOS (OpenHarmony) Compatibility
 
-`nsh-miuix` uses pure safe Rust (`#![forbid(unsafe_code)]`) and standard `nsh-core` / `nsh-base` primitives with zero platform-specific FFI calls in component code. Community HarmonyOS targets powered by [`nsh-platform-harmonyos`](https://github.com/ShintoKosei/nsh-miuix) (NSH HarmonyOS platform adapters) can consume `nsh-miuix` directly once the platform backend implements the NSH 0.11 host traits.
+`nsh-miuix` uses pure safe Rust (`#![forbid(unsafe_code)]`) and standard `nsh-core` / `nsh-base` primitives with zero platform-specific FFI calls in component code. Community HarmonyOS targets powered by [`nsh-platform-harmonyos`](https://github.com/ShintoKosei/nsh-miuix) (NSH HarmonyOS platform adapters) can consume `nsh-miuix` directly once the platform backend implements the NSH 0.12 host traits.

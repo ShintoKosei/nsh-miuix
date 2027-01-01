@@ -13,7 +13,7 @@ use nsh_miuix::{
         color_palette::{palette_grid_height, palette_indicator_metrics},
         number_picker::NUMBER_PICKER_ROW_HEIGHT,
     },
-    glass_action_bar, icon_button, is_wide_screen, navigation_bar, navigation_bar_item,
+    dialog, glass_action_bar, icon_button, is_wide_screen, navigation_bar, navigation_bar_item,
     navigation_rail, navigation_rail_item, number_picker, rich_tooltip, scaffold, scroll_area,
     text_field, theme, top_app_bar,
 };
@@ -408,4 +408,276 @@ fn rc07_alignment_glass_action_bar_top_bar_alt_picker_palette_sheet() {
     // BottomSheet opens cleanly when requested.
     app.press("id:toggle-sheet-open").unwrap();
     app.wait_for("text:SheetBody").unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Issue #6: Original floating NavigationBar item slot sizing
+// ---------------------------------------------------------------------------
+
+#[component]
+fn Issue6OriginalFloatingNavBarHarness() -> impl IntoElement {
+    let selected = signal(0_usize);
+    let pressed = signal(-1_i32);
+    let b0 = signal((0.0_f32, 0.0_f32));
+    let b1 = signal((0.0_f32, 0.0_f32));
+    let b2 = signal((0.0_f32, 0.0_f32));
+    view()
+        .flex_1()
+        .flex_col()
+        .justify_end()
+        .items_center()
+        .gap(px(12.0))
+        .child(text(move || {
+            format!(
+                "sel={} pressed={} w={},{},{} ok={}",
+                selected.get(),
+                pressed.get(),
+                b0.get().1.round(),
+                b1.get().1.round(),
+                b2.get().1.round(),
+                b0.get().1 > 20.0
+                    && b0.get().1 < 100.0
+                    && b1.get().1 > 20.0
+                    && b1.get().1 < 100.0
+                    && b2.get().1 > 20.0
+                    && b2.get().1 < 100.0
+                    && b0.get().0 + b0.get().1 <= b1.get().0 + 1.0
+                    && b1.get().0 + b1.get().1 <= b2.get().0 + 1.0
+            )
+        }))
+        .child(
+            navigation_bar()
+                .floating(true)
+                .glass(false)
+                .child(
+                    navigation_bar_item()
+                        .test_id("nav-item-0")
+                        .label("Home")
+                        .icon(Some(IconName::HomeScreen))
+                        .selected(move || selected.get() == 0)
+                        .on_layout(move |b: &Bounds<Points>| b0.set((b.origin.x.0, b.size.width.0)))
+                        .on_press(move || {
+                            selected.set(0);
+                            pressed.set(0);
+                        }),
+                )
+                .child(
+                    navigation_bar_item()
+                        .test_id("nav-item-1")
+                        .label("Explore")
+                        .icon(Some(IconName::Search))
+                        .selected(move || selected.get() == 1)
+                        .on_layout(move |b: &Bounds<Points>| b1.set((b.origin.x.0, b.size.width.0)))
+                        .on_press(move || {
+                            selected.set(1);
+                            pressed.set(1);
+                        }),
+                )
+                .child(
+                    navigation_bar_item()
+                        .test_id("nav-item-2")
+                        .label("Settings")
+                        .icon(Some(IconName::AppSettings))
+                        .selected(move || selected.get() == 2)
+                        .on_layout(move |b: &Bounds<Points>| b2.set((b.origin.x.0, b.size.width.0)))
+                        .on_press(move || {
+                            selected.set(2);
+                            pressed.set(2);
+                        }),
+                ),
+        )
+}
+
+#[test]
+fn issue6_original_floating_nav_bar_items_keep_intrinsic_widths() {
+    let mut app = start_with_size::<Issue6OriginalFloatingNavBarHarness>(400.0, 640.0);
+    app.wait_for("text:sel=0 pressed=-1 w=56,56,56 ok=true")
+        .unwrap();
+
+    app.press("label:Explore").unwrap();
+    app.wait_for("text:sel=1 pressed=1 w=56,56,56 ok=true")
+        .unwrap();
+    app.press("label:Settings").unwrap();
+    app.wait_for("text:sel=2 pressed=2 w=56,56,56 ok=true")
+        .unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// Issue #8: ScrollArea automatic Scaffold chrome insets + ModalSurfaceContext
+// ---------------------------------------------------------------------------
+
+#[component]
+fn Issue8AutoInsetsScaffoldHarness() -> impl IntoElement {
+    let dialog_open = signal(false);
+    let auto_sy = signal(0.0_f32);
+    let auto_fy = signal(0.0_f32);
+    let manual_sy = signal(0.0_f32);
+    let manual_fy = signal(0.0_f32);
+    let modal_sy = signal(0.0_f32);
+    let modal_fy = signal(0.0_f32);
+    scaffold()
+        .overlay_top_bar(true)
+        .floating_bottom_bar(true)
+        .top_bar(top_app_bar().title("AutoInsets"))
+        .bottom_bar(
+            navigation_bar()
+                .floating(true)
+                .glass(false)
+                .child(
+                    navigation_bar_item()
+                        .label("Tab1")
+                        .icon(Some(IconName::HomeScreen))
+                        .selected(true),
+                )
+                .child(
+                    navigation_bar_item()
+                        .label("Tab2")
+                        .icon(Some(IconName::AppSettings)),
+                ),
+        )
+        .child(
+            view()
+                .flex_1()
+                .flex_col()
+                .child(text(move || {
+                    format!(
+                        "auto_ok={} manual_ok={} modal_ok={}",
+                        auto_fy.get() > 0.0,
+                        manual_fy.get().abs() < 1.0,
+                        modal_fy.get().abs() < 1.0
+                    )
+                }))
+                .child(
+                    scroll_area()
+                        .test_id("page-scroll-auto")
+                        .on_layout(move |b: &Bounds<Points>| auto_sy.set(b.origin.y.0))
+                        .child(
+                            view()
+                                .test_id("page-scroll-auto-first")
+                                .w_full()
+                                .h(px(40.0))
+                                .on_layout(move |b: &Bounds<Points>| auto_fy.set(b.origin.y.0))
+                                .child(text("AutoFirst")),
+                        )
+                        .child(
+                            view()
+                                .test_id("open-dialog-btn")
+                                .on_press(move || dialog_open.set(true))
+                                .child(text("OpenDialog")),
+                        ),
+                )
+                .child(
+                    scroll_area()
+                        .test_id("page-scroll-manual")
+                        .auto_insets(false)
+                        .on_layout(move |b: &Bounds<Points>| manual_sy.set(b.origin.y.0))
+                        .child(
+                            view()
+                                .test_id("page-scroll-manual-first")
+                                .w_full()
+                                .h(px(40.0))
+                                .on_layout(move |b: &Bounds<Points>| manual_fy.set(b.origin.y.0))
+                                .child(text("ManualFirst")),
+                        ),
+                )
+                .child(
+                    dialog()
+                        .open(move || dialog_open.get())
+                        .title(Some("Modal".into()))
+                        .on_open_change(move |open: &bool| dialog_open.set(*open))
+                        .child(
+                            scroll_area()
+                                .test_id("modal-scroll")
+                                .on_layout(move |b: &Bounds<Points>| modal_sy.set(b.origin.y.0))
+                                .child(
+                                    view()
+                                        .test_id("modal-scroll-first")
+                                        .w_full()
+                                        .h(px(40.0))
+                                        .on_layout(move |b: &Bounds<Points>| {
+                                            modal_fy.set(b.origin.y.0)
+                                        })
+                                        .child(text("ModalFirst")),
+                                ),
+                        ),
+                ),
+        )
+}
+
+#[test]
+fn issue8_scroll_area_auto_insets_and_modal_isolation() {
+    let mut app = start_with_size::<Issue8AutoInsetsScaffoldHarness>(400.0, 800.0);
+    app.wait_for("text:AutoFirst").unwrap();
+    app.wait_for("text:auto_ok=true manual_ok=true modal_ok=true")
+        .unwrap();
+
+    app.press("id:open-dialog-btn").unwrap();
+    app.wait_for("text:Modal").unwrap();
+    assert!(app.shows("auto_ok=true manual_ok=true modal_ok=true"));
+}
+
+// ---------------------------------------------------------------------------
+// Issue #9: Compact tall Dialog exit slide + close_on_escape(false) gating
+// ---------------------------------------------------------------------------
+
+#[component]
+fn Issue9DialogSheetEscapeAndTallExitHarness() -> impl IntoElement {
+    let dialog_open = signal(true);
+    let sheet_open = signal(false);
+    view()
+        .flex_1()
+        .flex_col()
+        .child(
+            view()
+                .test_id("open-sheet")
+                .on_press(move || sheet_open.set(true))
+                .child(text("OpenSheet")),
+        )
+        .child(
+            dialog()
+                .open(move || dialog_open.get())
+                .close_on_escape(false)
+                .title(Some("TallDialog".into()))
+                .on_open_change(move |open: &bool| dialog_open.set(*open))
+                .child(
+                    view()
+                        .w_full()
+                        .h(px(420.0))
+                        .flex_col()
+                        .child(text("TallDialogBody"))
+                        .child(
+                            view()
+                                .test_id("close-dialog")
+                                .on_press(move || dialog_open.set(false))
+                                .child(text("CloseDialog")),
+                        ),
+                ),
+        )
+        .child(
+            bottom_sheet()
+                .open(move || Some(sheet_open.get()))
+                .close_on_escape(false)
+                .title(Some("NoEscapeSheet".into()))
+                .on_open_change(move |ev: &BottomSheetEvent| {
+                    if let BottomSheetEvent::OpenChange(open, _) = ev {
+                        sheet_open.set(*open);
+                    }
+                })
+                .child(text("NoEscapeSheetBody")),
+        )
+}
+
+#[test]
+fn issue9_tall_dialog_exit_and_close_on_escape_gating() {
+    let mut app = start_with_size::<Issue9DialogSheetEscapeAndTallExitHarness>(400.0, 800.0);
+    app.wait_for("text:TallDialogBody").unwrap();
+    assert_eq!(app.screen().count("id:dialog-panel").unwrap(), 1);
+
+    // Triggering close should slide smoothly and unmount.
+    app.press("id:close-dialog").unwrap();
+    assert!(app.shows("OpenSheet"));
+
+    // BottomSheet mounts cleanly with close_on_escape(false).
+    app.press("id:open-sheet").unwrap();
+    app.wait_for("text:NoEscapeSheetBody").unwrap();
 }

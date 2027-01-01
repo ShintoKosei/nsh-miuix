@@ -80,11 +80,24 @@ fn default_theme_json_is_current_and_uses_rgba_for_alpha() {
         parsed["cssVars"]["dark"]["window-dimming"],
         "rgba(0, 0, 0, 0.6)"
     );
+    assert!(parsed["cssVars"]["theme"].get("radius").is_some());
+    assert!(parsed["cssVars"]["light"].get("primary").is_some());
+    assert!(parsed["cssVars"]["light"].get("surface").is_some());
+    assert!(parsed["cssVars"]["dark"].get("primary").is_some());
+    assert!(parsed["cssVars"]["dark"].get("surface").is_some());
+    assert!(
+        parsed["cssVars"]["light"].get("button-primary-bg").is_none(),
+        "themes/default.json must not shadow Tier-3 component tokens"
+    );
+    assert!(
+        parsed["cssVars"]["light"].get("switch-track-off").is_none(),
+        "themes/default.json must not shadow Tier-3 component tokens"
+    );
     let (_loaded, ignored) =
         nsh_base::Theme::from_json_lenient(&generated).expect("nsh-base parses default theme");
     assert!(
         ignored.is_empty(),
-        "themes/default.json must load cleanly in nsh-base 0.11 with zero ignored tokens: {ignored:?}"
+        "themes/default.json must load cleanly in nsh-base 0.12 with zero ignored tokens: {ignored:?}"
     );
     assert!(!registry().is_empty());
 }
@@ -157,7 +170,7 @@ fn token_resolution_order_and_derived_scope_override() {
 fn icon_names_export_matches_official_symbols() {
     let names = Icons::names();
     assert_eq!(names.len(), 920);
-    assert!(names.iter().any(|n| n.as_ref() == "HomeScreen"));
+    assert!(names.iter().any(|n| n.as_ref() == "HomeFill"));
     assert!(names.iter().any(|n| n.as_ref() == "Settings"));
     assert!(names.iter().any(|n| n.as_ref() == "Next"));
     assert!(names.iter().any(|n| n.as_ref() == "Sidebar"));
@@ -230,4 +243,107 @@ fn headless_surface_card_and_theme_scope_switch() {
     })
     .unwrap();
     assert!(app.shows("Scoped Dark"));
+}
+
+#[component]
+fn RootProjectionApp() -> impl IntoElement {
+    let mut initial = nsh_base::Theme::default().into_tokens();
+    let warning = AdaptiveColor::new(
+        Hsla::from(Color::parse("#ffaa00").unwrap()),
+        Hsla::from(Color::parse("#cc8800").unwrap()),
+    );
+    initial.set_color("warning", warning);
+    nsh_core::prelude::set_tokens(initial);
+
+    let mounted = signal(false);
+    let monet = signal(false);
+    let snap = signal(String::new());
+    let take_snapshot = move |_: &_| {
+        let t = nsh_core::element::tokens();
+        let fmt = |c: Option<AdaptiveColor>| match c {
+            Some(c) => {
+                let [lr, lg, lb, la] = rgba_bytes(c.light);
+                let [dr, dg, db, da] = rgba_bytes(c.dark);
+                format!("#{lr:02x}{lg:02x}{lb:02x}{la:02x}/#{dr:02x}{dg:02x}{db:02x}{da:02x}")
+            }
+            None => "none".into(),
+        };
+        let s = format!(
+            "primary={} surface={} radius={} warning={}",
+            fmt(t.color("primary")),
+            t.color("surface").is_some(),
+            t.number("radius").unwrap_or(-1.0),
+            fmt(t.color("warning")),
+        );
+        snap.set(s);
+    };
+    view()
+        .child(
+            nsh_base::button()
+                .on_press(move |_: &_| mounted.set(true))
+                .child(text("Mount")),
+        )
+        .child(when(
+            move || mounted.get(),
+            move || {
+                theme_scope()
+                    .monet_enabled(move || monet.get())
+                    .monet_key_color(5)
+                    .surface(true)
+                    .child(
+                        nsh_base::button()
+                            .on_press(move |_: &_| monet.update(|v| *v = !*v))
+                            .child(text(move || {
+                                if monet.get() { "Monet On" } else { "Monet Off" }
+                            })),
+                    )
+                    .child(
+                        nsh_base::button()
+                            .on_press(take_snapshot)
+                            .child(text("Snapshot")),
+                    )
+                    .child(text(move || snap.get()))
+            },
+        ))
+}
+
+#[test]
+fn root_theme_scope_projects_semantic_tokens_without_feedback_loop() {
+    let config = EngineConfig {
+        viewport: Viewport::new(px(900.0), px(700.0)),
+        environment: Environment {
+            os: Os::Windows,
+            color_scheme: ColorScheme::Light,
+            ..Environment::default()
+        },
+        ..EngineConfig::new(nsh_testing::windowed_root::<RootProjectionApp>())
+    };
+    let mut app = crate::start_headless(config);
+    app.first_render().unwrap();
+
+    // Mount ThemeScope in a subsequent turn so `Action::Tokens(initial)` has flushed.
+    app.press("text:Mount").unwrap();
+    app.wait_for("text:Monet Off").unwrap();
+
+    let default_snap =
+        "primary=#3482ffff/#277af7ff surface=true radius=16 warning=#ffaa00ff/#cc8800ff";
+
+    // 1. Semantic tokens projected onto global tokens without theme.json, and custom app token preserved.
+    app.press("text:Snapshot").unwrap();
+    app.wait_for(&format!("text:{default_snap}")).unwrap();
+
+    // 2. Enabling Monet updates global primary token.
+    app.press("text:Monet Off").unwrap();
+    app.wait_for("text:Monet On").unwrap();
+    app.press("text:Snapshot").unwrap();
+    assert!(
+        !app.shows(default_snap),
+        "Monet should update global primary token"
+    );
+
+    // 3. Disabling Monet cleanly reverts to original Miuix default (no feedback loop).
+    app.press("text:Monet On").unwrap();
+    app.wait_for("text:Monet Off").unwrap();
+    app.press("text:Snapshot").unwrap();
+    app.wait_for(&format!("text:{default_snap}")).unwrap();
 }

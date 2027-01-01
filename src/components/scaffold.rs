@@ -47,6 +47,8 @@ pub(crate) struct ScaffoldContentContext {
     pub top_bar_owner: Stored<u64>,
     /// True when a docked (non-floating) bottom navigation bar is mounted and already consumes `safe_area().bottom`.
     pub docked_bottom_bar: Memo<bool>,
+    /// True when the top app bar overlays the scrollable body content.
+    pub overlay_top_bar: Memo<bool>,
 }
 
 /// Live fractional page index published by [`crate::TabDeck`] while dragging or springing across
@@ -351,6 +353,7 @@ pub fn Scaffold(props: ScaffoldProps, _cx: Scope<NoEvent>) -> impl IntoElement {
     let fab_h = signal(0.0_f32);
     let bar_clearance = computed(move || if show_bar.get() { bar_h.get() } else { 0.0 });
     let docked_bottom_bar = computed(move || show_bar.get() && !floating_bottom.get());
+    let overlay_top_bar = computed(move || overlay_top.get());
     // Exact `Scaffold.kt:265-273, 313-330`: live-measured clearance above bottom bar + FAB + safe area.
     let bottom_clearance = computed(move || {
         let b = bar_clearance.get();
@@ -385,6 +388,7 @@ pub fn Scaffold(props: ScaffoldProps, _cx: Scope<NoEvent>) -> impl IntoElement {
         top_bar_height,
         top_bar_owner,
         docked_bottom_bar,
+        overlay_top_bar,
     });
 
     let fab_ref = element_ref();

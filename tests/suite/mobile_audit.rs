@@ -1660,7 +1660,7 @@ fn card_surface_icon_shared_element_and_shared_bounds_transitions() {
     app.wait(Duration::from_millis(400)).unwrap();
 }
 
-// ── 8. NSH 0.11.1 Features: MiuixText Gradient/FVS & SharedScope/SharedResize ──
+// ── 8. NSH 0.12.0 Features: MiuixText Gradient/FVS & SharedScope/SharedResize ──
 
 #[component]
 fn Text011Harness() -> impl IntoElement {

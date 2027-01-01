@@ -177,7 +177,12 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             if reduce_motion() {
                 dim_alpha.set(target);
             } else if t.is_os4() {
-                let _ = dim_alpha.timing(target, 100.0, Easing::Linear);
+                if is_open {
+                    let _ = dim_alpha.timing(target, 100.0, Easing::Linear);
+                } else {
+                    let exit_ms = if is_large_now() { 200.0 } else { 220.0 };
+                    let _ = dim_alpha.timing(0.0, exit_ms, EASE_DECELERATE);
+                }
             } else {
                 let ms = if is_open { 300.0 } else { 350.0 };
                 let _ = dim_alpha.timing(target, ms, EASE_DECELERATE);
@@ -187,6 +192,7 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
 
     when(presence.mounted, move || {
         scope.provide();
+        provide_context(crate::components::scroll_area::ModalSurfaceContext);
         provide_text_color();
 
         let has_footer = move || {
@@ -203,14 +209,13 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             },
         );
         // Exact `DialogContentLayout.kt:430-454`: compact `< 840x480` slides vertically from bottom.
-        let panel_slide_y = presence.progress.interpolate(
-            &[0.0, 1.0],
-            if large_at_open {
-                &[0.0, 0.0]
-            } else {
-                &[320.0, 0.0]
-            },
-        );
+        let away_y = animated_value(320.0);
+        let one_minus = presence.progress.interpolate(&[0.0, 1.0], &[1.0, 0.0]);
+        let panel_slide_y = if large_at_open {
+            presence.progress.interpolate(&[0.0, 1.0], &[0.0, 0.0])
+        } else {
+            one_minus.mul(&away_y)
+        };
         let panel_opacity = presence.progress.interpolate(
             &[0.0, 1.0],
             if large_at_open {
@@ -237,6 +242,11 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
 
         let panel = view()
             .test_id("dialog-panel")
+            .on_layout(move |frame: &Bounds<Points>| {
+                if !large_at_open && frame.size.height.0 > 1.0 {
+                    away_y.set(frame.size.height.0 + 12.0 + safe_area().bottom.0 + kb_lift() + 16.0);
+                }
+            })
             .w_full()
             .max_w(move || {
                 let pref = max_width_prop
@@ -394,6 +404,8 @@ pub fn Dialog(props: DialogProps, cx: Scope<DialogEvent>) -> impl IntoElement {
             }));
 
         base_dialog()
+            .status_bar_translucent(true)
+            .close_on_escape(false)
             .animation(ModalAnimation::None)
             .optional_label(move || a11y_label.get().or_else(|| title.get()))
             .on_cancel(move || {

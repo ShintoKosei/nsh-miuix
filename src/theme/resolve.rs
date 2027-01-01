@@ -5,7 +5,7 @@ use std::{cell::Cell, sync::Arc};
 use nsh_core::{
     Color,
     color::Hsla,
-    element::{AdaptiveColor, Memo, Tokens, is_desktop, tokens, use_context},
+    element::{AdaptiveColor, Memo, Stored, Tokens, is_desktop, tokens, use_context},
     geometry::{Points, px},
 };
 
@@ -14,13 +14,32 @@ use super::{
     token::{ColorExpr, DefaultFn, NumExpr, Token, kind},
 };
 
+/// Base app [`Tokens`] captured by the root [`super::ThemeScope`] before it
+/// projects Miuix semantic tokens onto global `set_tokens(...)`.
+/// Keeping this separate prevents projected tokens from feeding back into
+/// Miuix's own resolution.
+#[derive(Clone, Copy)]
+pub(crate) struct AppBaseTokensContext(pub(crate) Stored<Arc<Tokens>>);
+
 /// Captures the current theme scope in a component body so bindings can read
 /// tokens reactively without re-running the component.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Theme {
     scope: Option<Memo<Arc<Scoped>>>,
     style: Option<Memo<ThemeStyle>>,
     scale: Option<Memo<f32>>,
+    app_base: Option<Stored<Arc<Tokens>>>,
+}
+
+impl std::fmt::Debug for Theme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Theme")
+            .field("scope", &self.scope)
+            .field("style", &self.style)
+            .field("scale", &self.scale)
+            .field("has_app_base", &self.app_base.is_some())
+            .finish()
+    }
 }
 
 /// Captures the active [`Theme`] from the nearest [`super::ThemeScope`] or
@@ -30,6 +49,7 @@ pub fn theme() -> Theme {
         scope: use_context::<ScopeContext>().map(|c| c.0),
         style: use_context::<StyleContext>().map(|c| c.0),
         scale: use_context::<ScaleContext>().map(|c| c.0),
+        app_base: use_context::<AppBaseTokensContext>().map(|c| c.0),
     }
 }
 
@@ -43,7 +63,14 @@ impl Theme {
             scope: Some(scope),
             style: Some(style),
             scale,
+            app_base: use_context::<AppBaseTokensContext>().map(|c| c.0),
         }
+    }
+
+    fn app_tokens(&self) -> Arc<Tokens> {
+        self.app_base
+            .and_then(|b| b.try_with(|t| t.clone()))
+            .unwrap_or_else(tokens)
     }
 
     fn scoped(&self) -> Option<Arc<Scoped>> {
@@ -66,7 +93,7 @@ impl Theme {
     /// Resolves a color token reactively.
     pub fn color(&self, token: Token<kind::Color>) -> AdaptiveColor {
         let scoped = self.scoped();
-        let app = tokens();
+        let app = self.app_tokens();
         let cx = Cx::new(scoped.as_deref(), &app, is_desktop());
         let color = cx.color(token.name(), token.default_fn());
         force(color, scoped.as_ref().and_then(|s| s.appearance))
@@ -121,7 +148,7 @@ impl Theme {
     /// Evaluates a derived color expression in this theme context.
     pub fn eval_color(&self, expr: &ColorExpr) -> AdaptiveColor {
         let scoped = self.scoped();
-        let app = tokens();
+        let app = self.app_tokens();
         let cx = Cx::new(scoped.as_deref(), &app, is_desktop());
         force(
             cx.eval_color(expr),
@@ -131,7 +158,7 @@ impl Theme {
 
     fn num(&self, name: &'static str, default: Option<DefaultFn<NumExpr>>) -> f32 {
         let scoped = self.scoped();
-        let app = tokens();
+        let app = self.app_tokens();
         Cx::new(scoped.as_deref(), &app, is_desktop()).number(name, default)
     }
 }
@@ -350,6 +377,35 @@ pub fn resolve_number_in<K: super::Kind<Expr = NumExpr>>(
 ) -> f32 {
     let scoped = scoped_chain(scopes);
     Cx::new(scoped.as_deref(), app, pointer).number(token.name(), token.default_fn())
+}
+
+/// Projects all Tier-1 (`seeds`) and Tier-2 (`semantic`) Miuix tokens over `base_app`,
+/// preserving any custom app-only tokens in `base_app`.
+pub(crate) fn project_semantic_tokens(
+    scoped: Option<&Scoped>,
+    base_app: &Tokens,
+    pointer: bool,
+) -> Tokens {
+    use super::token::DeclDefault;
+    let cx = Cx::new(scoped, base_app, pointer);
+    let appearance = scoped.and_then(|s| s.appearance);
+    let mut projected = Tokens::default();
+    for decl in super::seeds::TOKENS.iter().chain(super::semantic::TOKENS) {
+        match decl.default {
+            DeclDefault::Color(default) => {
+                let color = force(cx.color(decl.name, default), appearance);
+                projected.set_color(decl.name, color);
+            }
+            DeclDefault::Length(default) => {
+                projected.set_number(decl.name, cx.number(decl.name, default));
+            }
+            DeclDefault::Number(default) => {
+                projected.set_number(decl.name, cx.number(decl.name, default));
+                projected.mark_unitless(decl.name);
+            }
+        }
+    }
+    projected.over(base_app)
 }
 
 fn scoped_chain(scopes: &[(super::ScopeTokens, Option<ThemeAppearance>)]) -> Option<Arc<Scoped>> {

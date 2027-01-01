@@ -37,6 +37,7 @@ import {
   Tab,
   TabRow,
   TextField,
+  TextFieldPreference,
   TopAppBar,
 } from "nsh-miuix";
 import type {
@@ -339,6 +340,7 @@ export function PreferencesSubpage(props: { state: GalleryState; primary?: boole
   const vol = signal(50);
   const volDialogOpen = signal(false);
   const volDraft = signal("50");
+  const prefText = signal("Miuix");
   const ddOpenO = signal(false);
   const ddOpenW = signal(false);
   const ddGroupOpenO = signal(false);
@@ -490,6 +492,23 @@ export function PreferencesSubpage(props: { state: GalleryState; primary?: boole
 
   return (
     <SubpageFrame state={state} title={t("home.preferences")} primary={props.primary}>
+      <SmallTitle text="TextFieldPreference" />
+      <Card>
+        <TextFieldPreference
+          title="Device Name"
+          summary={`Value: ${prefText()}`}
+          value={prefText()}
+          placeholder="Enter device name"
+          onChange={(e) => prefText.set(e.value)}
+        />
+        <TextFieldPreference
+          title="Password"
+          placeholder="Masked input"
+          masked
+          defaultValue=""
+        />
+      </Card>
+
       <SmallTitle text="SwitchPreference" />
       <Card>
         <SwitchPreference
@@ -2595,7 +2614,7 @@ export function AboutSubpage(props: { state: GalleryState; covered?: () => boole
           }}
         >
           <MiuixText textType="body2" tone="muted">
-            {`v${appInfo().version ?? "0.3.1"}`}
+            {`v${appInfo().version ?? "0.4.0"}`}
           </MiuixText>
         </View>
       </View>
@@ -2709,13 +2728,13 @@ export function AboutSubpage(props: { state: GalleryState; covered?: () => boole
 const THIRD_PARTY_LICENSES = [
   {
     name: "compose-miuix-ui/miuix",
-    version: "0.9.5-rc07",
+    version: "0.9.5-rc08",
     license: "Apache-2.0",
     url: "https://github.com/compose-miuix-ui/miuix",
   },
   {
     name: "longbridge/nsh",
-    version: "0.11.1",
+    version: "0.12.0",
     license: "Apache-2.0",
     url: "https://github.com/longbridge/nsh",
   },

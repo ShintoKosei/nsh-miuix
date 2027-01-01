@@ -37,7 +37,7 @@ tokens! {
     NUMBER_PICKER_DISABLED_FOREGROUND: Color = "number-picker-disabled-foreground" => |t| t.color(DISABLED_ON_SECONDARY_VARIANT),
     /// NumberPicker stepper chevron color (`on-surface-variant-actions`).
     NUMBER_PICKER_CHEVRON: Color = "number-picker-chevron" => |t| t.color(ON_SURFACE_VARIANT_ACTIONS),
-    /// NumberPicker row height (`42px`, exact `NumberPickerDefaults.ItemHeight` in v0.9.5-rc07).
+    /// NumberPicker row height (`42px`, exact `NumberPickerDefaults.ItemHeight` in v0.9.5-rc08).
     NUMBER_PICKER_ROW_HEIGHT: Length = "number-picker-row-height" => |t| t.px(42.0),
     /// NumberPicker center band corner radius (`radius-md`, `12px`).
     NUMBER_PICKER_RADIUS: Length = "number-picker-radius" => |t| t.length(RADIUS_MD),

@@ -2,6 +2,34 @@
 
 All notable changes to **`nsh-miuix`** will be documented in this file.
 
+## [v0.4.0] - 2027-01-02
+
+[English](#en-v040) · [简体中文](#zh-v040)
+
+---
+
+<a id="en-v040"></a>
+
+### 🌍 English
+
+- Upgraded Native Shell baseline and crate dependencies to `v0.12.0` (`nsh-core` / `nsh-base` / `nsh-engine` / `nsh-testing` / `nsh-macros`), flattened `gallery/assets/icon.png` to opaque RGB (`#8985`), and synced docs and Agent Skill to `"0.4"`.
+- Aligned with upstream `compose-miuix-ui/miuix` `v0.9.5-rc08` (`14a5fe7`): added `TextFieldPreference`, regenerated 920 variable symbols (`Font` added, duplicate `Recent` removed, 193 backwards-compatible aliases), and upgraded `skills/nsh-miuix` (`SKILL.md` + `references/patterns.md`) against `compose-miuix-ui/miuix-skills`.
+- Fixed `NavigationBar` Original floating capsule clipping (`#6`), added `ScrollArea` automatic `Scaffold` chrome clearance and modal isolation (`#8`), and fixed Android `Dialog` / `BottomSheet` status-bar dimming, measured compact exit slide, and `closeOnEscape` gating (`#9`).
+- Synced root `ThemeScope` semantic tokens to NSH global `Tokens` (`set_tokens`) without feedback loops and trimmed `themes/default.json` to Tier-1/Tier-2 semantic tokens (`#7`).
+- Migrated Linux-hosted macOS CI checks and Release `.dmg` builds to `ShintoKosei/apple-cross-action@v3.0.1` (`actions/setup` and `actions/package`).
+
+---
+
+<a id="zh-v040"></a>
+
+### 🇨🇳 简体中文
+
+- 升级 Native Shell 基线与核心依赖至 `v0.12.0`（`nsh-core` / `nsh-base` / `nsh-engine` / `nsh-testing` / `nsh-macros`），将 `gallery/assets/icon.png` 压平为不透明 RGB（`#8985`），并同步文档与技能包至 `"0.4"` 版本线。
+- 对齐上游 `compose-miuix-ui/miuix` `v0.9.5-rc08`（`14a5fe7`）：新增 `TextFieldPreference`，重新生成 920 个官方可变符号（新增 `Font`、去重 `Recent`、保留 193 个兼容别名），并对照 `compose-miuix-ui/miuix-skills` 升级 `skills/nsh-miuix`（`SKILL.md` 与 `references/patterns.md`）。
+- 修复 `NavigationBar` 原生悬浮胶囊裁切（`#6`），为 `ScrollArea` 新增 `Scaffold` 悬浮留白自动避让与弹窗隔离（`#8`），并修复 Android `Dialog` / `BottomSheet` 状态栏未压暗、紧凑退场实测高度滑出与 `closeOnEscape` 拦截（`#9`）。
+- 实现根 `ThemeScope` 语义令牌向 NSH 全局 `Tokens`（`set_tokens`）的无回环同步，并将 `themes/default.json` 精简为 Tier-1/Tier-2 语义令牌（`#7`）。
+- 将 Linux 托管的 macOS CI 检查与 Release `.dmg` 打包迁移至 `ShintoKosei/apple-cross-action@v3.0.1`（`actions/setup` 与 `actions/package`）。
+
 ## [v0.3.1] - 2026-12-29
 
 [English](#en-v031) · [简体中文](#zh-v031)

@@ -1,9 +1,9 @@
 # Getting Started
 
-`nsh-miuix` brings the Xiaomi HyperOS 4 / Miuix design language to **[Native Shell (NSH) 0.11](https://nsh.dev)**. Every component is implemented once in safe Rust (`unsafe_code = "forbid"`) and exposed simultaneously to **TSX** and **pure Rust** applications through `#[native_module("nsh-miuix")]`.
+`nsh-miuix` brings the Xiaomi HyperOS 4 / Miuix design language to **[Native Shell (NSH) 0.12](https://nsh.dev)**. Every component is implemented once in safe Rust (`unsafe_code = "forbid"`) and exposed simultaneously to **TSX** and **pure Rust** applications through `#[native_module("nsh-miuix")]`.
 
 - **Supported Targets**: **Windows** (Win32 / Direct2D / GPUI) · **Linux** (GTK 4) · **macOS** (AppKit `arm64` & `x86_64`) · **iOS** (`arm64`) · **Android** (`arm64-v8a`, `armeabi-v7a`, `x86_64`) · **Web** (`wasm32` static site)
-- **Toolchain Baseline**: Rust `1.97+`, `nsh 0.11.1+`
+- **Toolchain Baseline**: Rust `1.97+`, `nsh 0.12.0+`
 
 ## 1. Install Native Shell CLI
 
@@ -23,7 +23,7 @@ Verify your installation:
 
 ```sh
 nsh --version
-# nsh 0.11.1+
+# nsh 0.12.0+
 ```
 
 ## 2. Add `nsh-miuix` to Your App
@@ -43,9 +43,9 @@ nsh add --path ../nsh-miuix
 
 ```toml [Pure Rust App (Cargo.toml)]
 [dependencies]
-nsh-core = "0.11.1"
-nsh-base = { version = "0.11.1", default-features = false }
-nsh-miuix = "0.3"
+nsh-core = "0.12.0"
+nsh-base = { version = "0.12.0", default-features = false }
+nsh-miuix = "0.4"
 # Or from GitHub:
 # nsh-miuix = { git = "https://github.com/ShintoKosei/nsh-miuix" }
 ```
@@ -54,7 +54,7 @@ nsh-miuix = "0.3"
 
 ### Configure `nsh.json` & `tsconfig.json`
 
-Mount `themes/default.json` in your app's `nsh.json` so Tailwind utilities (`bg-background`, `text-foreground`, `border-border`) resolve the exact Miuix light/dark semantic palette:
+The root `<ThemeScope surface>` automatically syncs Miuix semantic tokens to NSH global tokens (`set_tokens`), so Tailwind utilities (`bg-background`, `text-foreground`, `border-border`) resolve the exact Miuix light/dark palette out of the box without a `theme.json`. If you want static `theme.json` overrides, copy `themes/default.json` into your app repo and set `"theme": "./theme.json"`:
 
 ::: code-group
 
@@ -64,9 +64,8 @@ Mount `themes/default.json` in your app's `nsh.json` so Tailwind utilities (`bg-
   "id": "com.example.miuixapp",
   "version": "0.1.0",
   "icon": "./assets/icon.png",
-  "theme": "./node_modules/nsh-miuix/themes/default.json",
   "dependencies": {
-    "nsh-miuix": "0.3"
+    "nsh-miuix": "0.4"
   }
 }
 ```

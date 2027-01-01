@@ -1058,6 +1058,7 @@ impl GlassPopupController {
             move || self.mounted.get(),
             move || {
                 scope.provide();
+                provide_context(crate::components::scroll_area::ModalSurfaceContext);
                 provide_text_color();
                 provide_context(GlassPopupContext {
                     close_fn: close_fn_store,

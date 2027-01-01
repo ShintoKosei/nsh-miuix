@@ -4,7 +4,7 @@
 bundles, or references the following open-source projects and assets:
 
 ## Miuix (`compose-miuix-ui/miuix`)
-- **Version**: `0.9.5-rc07`
+- **Version**: `0.9.5-rc08`
 - **Source**: https://github.com/compose-miuix-ui/miuix
 - **License**: Apache-2.0
 - **Usage**: Sole authoritative HyperOS / OS4 design language reference:
@@ -22,7 +22,7 @@ bundles, or references the following open-source projects and assets:
     `IconPage.kt`, `ColorPage.kt`, `TextStylePage.kt`, `SettingsPage.kt`).
 
 ## Native Shell (`longbridge/nsh`)
-- **Version**: `0.11.1`
+- **Version**: `0.12.0`
 - **Source**: https://github.com/longbridge/nsh
 - **License**: Apache-2.0
 - **Usage**: Core runtime crates (`nsh-core`, `nsh-base`, `nsh-engine`,

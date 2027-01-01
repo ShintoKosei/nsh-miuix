@@ -185,6 +185,8 @@ describe("nsh-miuix official OS4 gallery", () => {
 
     // 4. Preferences scrollable DropdownPref mounts dynamic Miuix popup scrollbar
     await app.press("id:glass-navigation-rail >> label:Preferences");
+    await app.waitFor("text:TextFieldPreference");
+    await app.waitFor("text:Value: Miuix");
     await app.waitFor("text:DropdownPref (W)");
     await app.press("text:DropdownPref (W)");
     await app.waitFor("id:glass-popup-panel");

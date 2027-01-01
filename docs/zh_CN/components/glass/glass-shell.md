@@ -140,7 +140,7 @@ pub fn GlassShellDemo() -> impl IntoElement {
 
 ### `GlassActionBar`
 
-居中悬浮毛玻璃操作胶囊（对齐 `compose-miuix-ui/miuix` `v0.9.5-rc07`），内置 `Presence` 淡入淡出、位移与元素自身高斯模糊过渡。
+居中悬浮毛玻璃操作胶囊（对齐 `compose-miuix-ui/miuix` `v0.9.5-rc08`），内置 `Presence` 淡入淡出、位移与元素自身高斯模糊过渡。
 
 | 属性 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |

@@ -612,6 +612,13 @@ pub fn ThemeScope(props: ThemeScopeProps, cx: Scope<ThemeScopeEvent>) -> impl In
     });
 
     let is_root_scope = use_context::<ScopeContext>().is_none();
+    let root_base_tokens = if is_root_scope {
+        let base = untracked(nsh_core::element::tokens);
+        provide_context(super::resolve::AppBaseTokensContext(stored(base.clone())));
+        Some(base)
+    } else {
+        None
+    };
     let scale_memo = computed(move || animated_scale.get());
     let settled_scale_memo = computed(move || settled_scale.get());
     provide_context(ScaleSettledContext(settled_scale_memo));
@@ -634,6 +641,19 @@ pub fn ThemeScope(props: ThemeScopeProps, cx: Scope<ThemeScopeEvent>) -> impl In
         Some(theme_style),
         Some(scale_memo),
     );
+    if let (Some(base_app_tokens), Some(scope_ctx)) =
+        (root_base_tokens, use_context::<ScopeContext>())
+    {
+        effect(move || {
+            let scoped = scope_ctx.0.get();
+            let merged = super::resolve::project_semantic_tokens(
+                Some(&scoped),
+                &base_app_tokens,
+                is_desktop(),
+            );
+            untracked(|| nsh_core::prelude::set_tokens(merged));
+        });
+    }
     if is_root_scope || props.surface.get_untracked() {
         nsh_core::element::set_snap_to_window_margin(nsh_core::geometry::px(12.0));
     }
